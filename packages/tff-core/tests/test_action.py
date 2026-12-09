@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 from unittest.mock import MagicMock, patch
 import urllib.error
@@ -2590,4 +2591,38 @@ def test_action_yml_safe_mode_flag_wiring(
         check=True,
     )
     assert expected_flag in proc.stdout.splitlines()
+
+
+def test_github_actions_pinned_to_commit_sha() -> None:
+    sha_ref = re.compile(r"^[^@]+@[0-9a-f]{40}$")
+    workflow_dir = _REPO_ROOT / ".github" / "workflows"
+    files = [
+        _REPO_ROOT / "action.yml",
+        _REPO_ROOT / ".github" / "actions" / "tff" / "action.yml",
+        *sorted(workflow_dir.glob("*.yml")),
+        *sorted(workflow_dir.glob("*.yaml")),
+    ]
+    for yml_path in files:
+        data = yaml.safe_load(yml_path.read_text(encoding="utf-8"))
+        uses_refs: list[str] = []
+        if "runs" in data:
+            uses_refs.extend(s["uses"] for s in data["runs"].get("steps", []) if s.get("uses"))
+        else:
+            for job in data.get("jobs", {}).values():
+                if job.get("uses"):
+                    uses_refs.append(job["uses"])
+                uses_refs.extend(s["uses"] for s in job.get("steps", []) if s.get("uses"))
+        for uses in uses_refs:
+            if not uses.startswith("./"):
+                assert sha_ref.match(uses), (
+                    f"{yml_path.name}: '{uses}' must be pinned to a 40-char commit SHA"
+                )
+
+    dependabot = yaml.safe_load((_REPO_ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8"))
+    gha_entries = [u for u in dependabot.get("updates", []) if u.get("package-ecosystem") == "github-actions"]
+    assert gha_entries, "dependabot.yml must configure github-actions updates"
+    configured_dirs = set(gha_entries[0].get("directories", []))
+    if gha_entries[0].get("directory"):
+        configured_dirs.add(gha_entries[0]["directory"])
+    assert {"/", "/.github/actions/tff"}.issubset(configured_dirs)
 
