@@ -116,12 +116,16 @@ Architectural checks evaluate the structure, dependencies, and layout of your en
   ```yaml
   layers:
     order: [staging, core, marts]  # Bottom-to-top hierarchy order
+    prefixes:                      # Optional fallback when folders are domain-first
+      stg_: staging
+      fct_: marts
+      dim_: marts
 
   checks:
     layer_integrity:
       enabled: true
   ```
-  Layers are located at the first level within the models/ directory, e.g. `order: [staging, core, marts]` assumes `models/staging`, `models/core`, and `models/marts` directories. These can contain subdirectories with models.
+  Layers are resolved from directory names under `models/` (or `definitions/`), explicit `meta.layer` / `tags`, and finally filename/model prefixes (`layers.prefixes`, filtered to layers present in `layers.order`). Use `tff init --preset <medallion|dbt-standard|kimball|domain-driven>` (or `--detect`) to scaffold non-default hierarchies.
 
 ---
 

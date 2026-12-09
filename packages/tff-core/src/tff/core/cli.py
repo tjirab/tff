@@ -24,7 +24,9 @@ from tff.core.adapter import (
     normalize_project_roots,
 )
 from tff.core.config import (
+    LAYER_PRESETS,
     MISSING_CONFIG_NOTICE,
+    detect_layer_preset,
     init_fitness_config,
     load_fitness_config,
     resolve_project_path,
@@ -1480,6 +1482,17 @@ def _main_impl(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Overwrite existing fitness_functions.yaml if present",
     )
+    init_parser.add_argument(
+        "--preset",
+        choices=list(LAYER_PRESETS.keys()),
+        default=None,
+        help="Layer hierarchy preset to scaffold (default, dbt-standard, medallion, kimball, domain-driven)",
+    )
+    init_parser.add_argument(
+        "--detect",
+        action="store_true",
+        help="Auto-detect the closest layer preset from project model directories and prefixes",
+    )
 
     # Action subcommand
     action_parser = subparsers.add_parser(
@@ -2213,10 +2226,17 @@ def _main_impl(argv: list[str] | None = None) -> int:
         project_root = args.project.resolve()
         target_path = project_root / "fitness_functions.yaml"
         file_existed = target_path.exists()
+        requested_preset = getattr(args, "preset", None)
+        if requested_preset is None and getattr(args, "detect", False):
+            requested_preset = detect_layer_preset(project_root)
         try:
-            init_fitness_config(project_root, force=getattr(args, "force", False))
+            init_kwargs: dict[str, Any] = {"force": getattr(args, "force", False)}
+            if requested_preset is not None:
+                init_kwargs["preset"] = requested_preset
+            init_fitness_config(project_root, **init_kwargs)
             action = "Overwrote" if file_existed else "Created"
-            print(f"{action} {target_path.name} in {project_root}")
+            preset_note = f" (preset: {requested_preset})" if requested_preset else ""
+            print(f"{action} {target_path.name} in {project_root}{preset_note}")
             return 0
         except FileExistsError as e:
             print(f"Error: {e}", file=sys.stderr)

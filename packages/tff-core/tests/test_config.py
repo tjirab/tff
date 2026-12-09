@@ -1322,6 +1322,71 @@ def test_metadata_rule_config_edge_cases() -> None:
     assert list_table_extra.table["extra_prio"].allowed_values == ["high"]
 
 
+@pytest.mark.parametrize(
+    ("preset", "expected_order", "expected_skip", "expected_mart"),
+    [
+        ("default", ["staging", "intermediate", "core", "marts"], ["sources"], "marts"),
+        ("dbt-standard", ["staging", "intermediate", "marts"], ["sources"], "marts"),
+        ("medallion", ["bronze", "silver", "gold"], ["bronze"], "gold"),
+        ("kimball", ["staging", "core", "marts"], ["sources"], "marts"),
+        ("domain-driven", ["raw", "base", "domain", "reporting"], ["raw"], "reporting"),
+    ],
+)
+def test_render_starter_config_presets(
+    tmp_path: Path,
+    preset: str,
+    expected_order: list[str],
+    expected_skip: list[str],
+    expected_mart: str,
+) -> None:
+    import yaml
+    from tff.core.config import LAYER_PRESETS, render_starter_config
+
+    rendered = render_starter_config(preset)
+    parsed = yaml.safe_load(rendered)
+    cfg = FitnessFunctionsConfig.model_validate(parsed)
+    assert cfg.layers.order == expected_order
+    assert cfg.layers.prefixes == LAYER_PRESETS[preset].prefixes
+    assert cfg.rules.ban_select_star.skip_layers == expected_skip
+    assert cfg.rules.mart_naming.layer_name == expected_mart
+
+    out_path = init_fitness_config(tmp_path, preset=preset, force=True)
+    assert out_path.read_text(encoding="utf-8") == rendered
+
+
+def test_render_starter_config_invalid_preset() -> None:
+    from tff.core.config import render_starter_config
+
+    with pytest.raises(TffConfigError, match="Unknown layer preset"):
+        render_starter_config("nonexistent")
+
+
+@pytest.mark.parametrize(
+    ("rel_files", "expected_preset"),
+    [
+        (["models/bronze/raw_orders.sql", "models/silver/orders.sql"], "medallion"),
+        (["models/flat/brz_orders.sql"], "medallion"),
+        (["models/raw/events.sql", "models/domain/orders.sql"], "domain-driven"),
+        (["models/staging/s.sql", "models/core/c.sql", "models/marts/m.sql"], "kimball"),
+        (["models/staging/s.sql", "models/intermediate/i.sql", "models/marts/m.sql"], "dbt-standard"),
+        (["models/finance/stg_orders.sql"], "dbt-standard"),
+        (["models/misc/orders.sql"], "default"),
+    ],
+)
+def test_detect_layer_preset(
+    tmp_path: Path, rel_files: list[str], expected_preset: str
+) -> None:
+    from tff.core.config import detect_layer_preset
+
+    for rel in rel_files:
+        p = tmp_path / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("SELECT 1", encoding="utf-8")
+
+    assert detect_layer_preset(tmp_path) == expected_preset
+
+
+
 
 
 

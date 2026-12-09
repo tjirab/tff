@@ -269,6 +269,8 @@ tff init [options]
 | Option | Type / Choices | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `--project PATH` | Directory Path | `.` | Project root directory. |
+| `--preset NAME` | `default`, `dbt-standard`, `medallion`, `kimball`, `domain-driven` | `default` | Layer hierarchy preset to scaffold. |
+| `--detect` | Flag | `false` | Auto-detect the closest layer preset from model directories and naming prefixes. |
 | `--force`, `-f` | Flag | `false` | Overwrite existing `fitness_functions.yaml` if one already exists. |
 | `--debug` | Flag | `false` | Enable verbose debug logging output to stderr. |
 
@@ -277,6 +279,12 @@ tff init [options]
 ```bash
 # Scaffold initial configuration
 tff init
+
+# Scaffold using a medallion (bronze -> silver -> gold) preset
+tff init --preset medallion
+
+# Auto-detect the closest convention preset from your repository layout
+tff init --detect
 
 # Overwrite existing configuration
 tff init --force

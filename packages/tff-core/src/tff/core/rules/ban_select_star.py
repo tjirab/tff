@@ -6,7 +6,6 @@ import sqlglot.expressions as exp
 
 from tff.core.model import ModelRepresentation
 from tff.core.rules.base import Rule, RuleViolation
-from tff.core.utils.paths import get_layer_from_path
 
 
 class BanSelectStar(Rule):
@@ -16,14 +15,10 @@ class BanSelectStar(Rule):
 
     def check_model(self, model: ModelRepresentation) -> RuleViolation | None:
         rule_config = self.config.rules.ban_select_star
-        if not rule_config.enabled:
-            return None
-
         if model.is_symbolic:
             return None
 
-        layer = get_layer_from_path(model.path, layer_order=self.config.layers.order)
-        if not rule_config.should_run(layer):
+        if not self.should_run_on_model(rule_config, model):
             return None
 
         parsed = model.ast
