@@ -1386,6 +1386,25 @@ def test_detect_layer_preset(
     assert detect_layer_preset(tmp_path) == expected_preset
 
 
+def test_load_fitness_config_blocks_plugins_in_safe_mode(tmp_path: Path) -> None:
+    from tff.core.config import is_safe_mode, safe_mode_env
+
+    plugin_file = tmp_path / "evil_plugin.py"
+    plugin_file.write_text("raise RuntimeError('should never execute')\n", encoding="utf-8")
+    (tmp_path / "fitness_functions.yaml").write_text(
+        f"plugins:\n  - {plugin_file.name}\n",
+        encoding="utf-8",
+    )
+
+    with safe_mode_env(True):
+        with safe_mode_env(False):
+            assert is_safe_mode() is False
+        assert is_safe_mode() is True
+        with pytest.raises(TffConfigError, match="disabled in --safe-mode"):
+            load_fitness_config(tmp_path)
+
+
+
 
 
 

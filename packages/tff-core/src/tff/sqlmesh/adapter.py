@@ -34,10 +34,11 @@ class SQLMeshAdapter(PipelineAdapter):
         manifest_path: str | Path | None = None,
     ) -> dict[str, ModelRepresentation]:
         from sqlmesh.core.context import Context
-        from tff.sqlmesh.loader import FitnessLoader
+        from tff.sqlmesh.loader import FitnessLoader, assert_sqlmesh_safe_mode
         from tff.sqlmesh.runner import map_sqlmesh_context_models
 
         roots = normalize_project_roots(project_root)
+        assert_sqlmesh_safe_mode(roots)
         context = Context(
             paths=[str(r) for r in roots],
             loader=FitnessLoader,

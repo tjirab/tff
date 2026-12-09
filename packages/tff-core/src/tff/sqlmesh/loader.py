@@ -15,7 +15,8 @@ from sqlmesh.core.loader import SqlMeshLoader
 from sqlmesh.utils import UniqueKeyDict
 from sqlmesh.utils.metaprogramming import import_python_file
 
-from tff.core.config import FitnessFunctionsConfig, load_fitness_config
+from tff.core.config import FitnessFunctionsConfig, is_safe_mode, load_fitness_config
+from tff.core.exceptions import TffConfigError
 from tff.core.model import ColumnRepresentation, ModelRepresentation
 from tff.core.registry import CheckRegistry
 from tff.core.rules import ALL_RULES as CORE_RULES
@@ -101,6 +102,23 @@ def wrap_core_rule(
 _wrap_core_rule_for_sqlmesh = wrap_core_rule
 
 
+def assert_sqlmesh_safe_mode(roots: t.Sequence[Path]) -> None:
+    """Block SQLMesh Python config execution when safe mode is enabled."""
+    if not is_safe_mode():
+        return
+    for root in roots:
+        config_py = root / "config.py"
+        if config_py.is_file():
+            raise TffConfigError(
+                f"Executing SQLMesh Python configuration '{config_py}' is disabled in --safe-mode.",
+                path=config_py,
+                hint=(
+                    "Use declarative config.yaml/settings.yaml or re-run without "
+                    "--safe-mode (set safe-mode: 'false' in GitHub Actions) for trusted repositories."
+                ),
+            )
+
+
 class FitnessLoader(SqlMeshLoader):
     """Load core fitness rules adapted for SQLMesh, plus optional project-local rules."""
 
@@ -141,6 +159,15 @@ class FitnessLoader(SqlMeshLoader):
             extension=".py",
         ):
             if os.path.getsize(path):
+                if is_safe_mode():
+                    raise TffConfigError(
+                        f"Loading custom Python linter rules from '{path}' is disabled in --safe-mode.",
+                        path=Path(path),
+                        hint=(
+                            "Review local linter/*.py files and re-run without --safe-mode "
+                            "(or set safe-mode: 'false' in GitHub Actions) for trusted repositories."
+                        ),
+                    )
                 self._track_file(path)
                 module = import_python_file(path, self.config_path)
                 _rule_exclude: t.Set[t.Type[SqlMeshRule]] = {SqlMeshRule}  # type: ignore[type-abstract]

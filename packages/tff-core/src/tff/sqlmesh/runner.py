@@ -21,7 +21,7 @@ from tff.core.registry import (
 from tff.core.report import LintFinding, Severity, format_message, normalize_model_name
 from tff.core.rules import ALL_RULES as CORE_RULES
 from tff.core.utils.paths import model_path_relative
-from tff.sqlmesh.loader import FitnessLoader, map_sqlmesh_model
+from tff.sqlmesh.loader import FitnessLoader, assert_sqlmesh_safe_mode, map_sqlmesh_model
 
 logger = logging.getLogger(__name__)
 
@@ -326,6 +326,7 @@ def run_all_checks(
             name for name in CHECK_COLLECTORS if _check_enabled(config, name)
         ]
         if context is None and models is None:
+            assert_sqlmesh_safe_mode(roots)
             context = Context(
                 paths=[str(r) for r in roots],
                 loader=FitnessLoader,
@@ -365,6 +366,7 @@ def run_all_checks(
         )
 
         if context is None and (models is None or "sqlmesh" in selected):
+            assert_sqlmesh_safe_mode(roots)
             context = Context(
                 paths=[str(r) for r in roots],
                 loader=FitnessLoader,

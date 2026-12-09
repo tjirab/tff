@@ -59,6 +59,17 @@ def _load_single_manifest(
 
     logger.debug("Loading dbt manifest from %s", m_path)
     if not m_path.exists():
+        from tff.core.config import is_safe_mode
+
+        if is_safe_mode():
+            from tff.core.exceptions import TffManifestNotFoundError
+
+            raise TffManifestNotFoundError(
+                f"dbt manifest not found at '{m_path}' and automatic 'dbt parse' execution is disabled in --safe-mode.",
+                provider="dbt",
+                path=m_path,
+                hint="Run 'dbt parse' or 'dbt compile' in a trusted step before running tff, or pass --manifest.",
+            )
         _run_dbt_parse(root)
 
     if not m_path.exists():

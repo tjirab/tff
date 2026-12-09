@@ -1,5 +1,7 @@
 from pathlib import Path
 from unittest.mock import MagicMock
+
+import pytest
 from sqlmesh.core.model import Model as SqlMeshModel
 
 from tff.core.config import load_fitness_config, FitnessFunctionsConfig
@@ -169,5 +171,34 @@ def test_fitness_loader_wraps_custom_plugin_rules(tmp_path: Path) -> None:
         assert "custompluginrule" in rule_names
     finally:
         reg.unregister("custom_plugin_rule")
+
+
+def test_sqlmesh_safe_mode_blocks_config_py_and_linter_py(tmp_path: Path) -> None:
+    from tff.core.config import safe_mode_env
+    from tff.core.exceptions import TffConfigError
+    from tff.sqlmesh.adapter import SQLMeshAdapter
+    from tff.sqlmesh.loader import FitnessLoader
+    from tff.sqlmesh.runner import run_all_checks
+
+    (tmp_path / "config.py").write_text("raise RuntimeError('boom')\n", encoding="utf-8")
+    linter_dir = tmp_path / "linter"
+    linter_dir.mkdir()
+    evil_rule = linter_dir / "evil.py"
+    evil_rule.write_text("raise RuntimeError('boom')\n", encoding="utf-8")
+
+    with safe_mode_env(True):
+        with pytest.raises(TffConfigError, match="config.py.*--safe-mode"):
+            SQLMeshAdapter().load_models(tmp_path)
+        with pytest.raises(TffConfigError, match="config.py.*--safe-mode"):
+            run_all_checks(project_root=tmp_path, config=FitnessFunctionsConfig(), checks=["ban_select_star"])
+
+        mock_loader = MagicMock(spec=FitnessLoader)
+        mock_loader._ff_config = FitnessFunctionsConfig()
+        mock_loader.config_path = tmp_path
+        mock_loader.config = MagicMock(ignore_patterns=[])
+        mock_loader._glob_paths.return_value = [str(evil_rule)]
+        with pytest.raises(TffConfigError, match="linter/.*--safe-mode"):
+            FitnessLoader._load_linting_rules(mock_loader)
+
 
 

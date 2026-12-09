@@ -2550,3 +2550,44 @@ def test_render_markdown_findings_table_compact_truncation_suffix() -> None:
     )
     assert flat_rows == 5
     assert "*... and 3 more violations truncated.*" in "\n".join(flat_lines)
+
+
+@pytest.mark.parametrize(
+    ("safe_mode_input", "expected_flag"),
+    [
+        ("", "--safe-mode"),
+        ("true", "--safe-mode"),
+        ("FALSE", "--no-safe-mode"),
+        ("off", "--no-safe-mode"),
+    ],
+)
+def test_action_yml_safe_mode_flag_wiring(
+    tmp_path: Path, safe_mode_input: str, expected_flag: str
+) -> None:
+    import subprocess
+
+    manifest = yaml.safe_load((_REPO_ROOT / "action.yml").read_text(encoding="utf-8"))
+    assert manifest["inputs"]["safe-mode"]["default"] == "true"
+    run_step = next(s for s in manifest["runs"]["steps"] if s.get("id") == "run-tff")
+    stub = tmp_path / "tff"
+    stub.write_text("#!/usr/bin/env bash\nprintf '%s\\n' \"$@\"\n", encoding="utf-8")
+    stub.chmod(0o755)
+    env = {
+        "PATH": f"{tmp_path}:{os.environ.get('PATH', '')}",
+        "INPUT_PROJECT": ".",
+        "INPUT_PROVIDER": "auto",
+        "INPUT_FAIL_UNDER": "0.0",
+        "INPUT_FAIL_LEVEL": "error",
+        "INPUT_COMMENT_PR": "false",
+        "INPUT_CONFIG": "fitness_functions.yaml",
+        "INPUT_SAFE_MODE": safe_mode_input,
+    }
+    proc = subprocess.run(
+        ["bash", "-e", "-c", run_step["run"]],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert expected_flag in proc.stdout.splitlines()
+

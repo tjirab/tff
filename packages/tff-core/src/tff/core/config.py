@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
+import os
 from pathlib import Path
-from typing import Any, Literal, Sequence
+from typing import Any, Generator, Literal, Sequence
 
 import yaml
 from pydantic import (
@@ -1249,10 +1251,41 @@ def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any
     return merged
 
 
+def is_safe_mode(safe_mode: bool | None = None) -> bool:
+    """Return True when untrusted Python/CLI execution is disabled via safe_mode or TFF_SAFE_MODE."""
+    if safe_mode is not None:
+        return bool(safe_mode)
+    return os.environ.get("TFF_SAFE_MODE", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
+
+
+@contextmanager
+def safe_mode_env(enabled: bool) -> Generator[None, None, None]:
+    """Temporarily set or clear TFF_SAFE_MODE for the duration of a call."""
+    prev = os.environ.get("TFF_SAFE_MODE")
+    if enabled:
+        os.environ["TFF_SAFE_MODE"] = "1"
+    else:
+        os.environ.pop("TFF_SAFE_MODE", None)
+    try:
+        yield
+    finally:
+        if prev is None:
+            os.environ.pop("TFF_SAFE_MODE", None)
+        else:
+            os.environ["TFF_SAFE_MODE"] = prev
+
+
 def load_fitness_config(
     project_root: Path | Sequence[Path | str] | str,
     config_path: str | Path | None = "fitness_functions.yaml",
     overrides: dict[str, Any] | None = None,
+    *,
+    safe_mode: bool | None = None,
 ) -> FitnessFunctionsConfig:
     """Load fitness config with defaults, yaml file, and optional overrides."""
     from tff.core.adapter import normalize_project_roots
@@ -1323,6 +1356,17 @@ def load_fitness_config(
     config._config_file_found = config_found
 
     if config.plugins:
+        if is_safe_mode(safe_mode):
+            raise TffConfigError(
+                "Loading local Python plugins is disabled in --safe-mode.",
+                path=primary_root,
+                hint=(
+                    "Review configured 'plugins' files for untrusted code and re-run "
+                    "without --safe-mode (or set safe-mode: 'false' in GitHub Actions) "
+                    "for trusted repositories."
+                ),
+                details={"plugins": config.plugins},
+            )
         from tff.core.plugins import load_plugins
 
         load_plugins(config.plugins, project_root=primary_root)
