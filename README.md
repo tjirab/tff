@@ -1,7 +1,7 @@
 # tff
 
-### Fast, zero-warehouse-cost architectural linter & health dashboard for dbt, SQLMesh & Dataform.
-**Catch illegal upstream joins, layer violations, and duplicate transformation logic in CI.**
+### Fast, zero-warehouse-cost architectural linter & health dashboard for dbt (plus SQLMesh & Dataform).
+**Catch illegal upstream joins, layer violations, and duplicate transformation logic in CI without warehouse credentials or `dbt-core` runtime overhead.**
 
 [![PyPI version](https://img.shields.io/pypi/v/tff-core.svg?logo=pypi)](https://pypi.org/project/tff-core/)
 [![Downloads](https://img.shields.io/pypi/dm/tff-core.svg)](https://pypi.org/project/tff-core/)
@@ -38,27 +38,23 @@ WRN     models/marts/marketing/marketing_all_users.sql  duplicate_ctes   algorit
         * CTE 'marketing_cleaned_users' duplicates transformation logic.
 
 ERR     models/marts/marketing/marketing_type_violation.sql  join_type_parity  type
-        ! Join condition 'o.user_id = u.user_id' compares integer with text (CoT).
+        ! Join condition 'o.user_id = u.user_id' compares integer with text.
 ──────────────────────────────────────────────────────────────────────────────
-FAIL — 4 errors block merge. Run `tff --fix` for auto-correctable rules.
+FAIL — 4 errors block merge. Run `tff lint --fix` for auto-correctable rules.
 ```
 
 ---
 
-## Quickstart (Zero Configuration)
+## Quickstart (Zero Configuration — dbt Primary)
 
-Run `tff` inside any existing dbt, SQLMesh, or Dataform repository. **No configuration file required**—`tff` automatically infers standard layer conventions (`staging` → `intermediate` → `core` → `marts`) and immediately audits your DAG:
+Run `tff` (installed from the **`tff-core`** PyPI package) inside any existing dbt repository—no `dbt-core` runtime dependency or warehouse connection required. **No configuration file required**—`tff` automatically infers standard layer conventions (`staging` → `intermediate` → `core` → `marts`) and audits your compiled `manifest.json`:
 
 ```bash
-# Instant zero-install invocation via uvx:
-uvx --from "tff-core[dbt]" tff check        # for dbt
-# uvx --from "tff-core[sqlmesh]" tff check  # for SQLMesh
-# uvx --from "tff-core[dataform]" tff check # for Dataform
+# Instant zero-install invocation for dbt via uvx (package: tff-core, CLI: tff):
+uvx --from "tff-core[dbt]" tff check
 
-# Or install for your pipeline framework:
-pip install "tff-core[dbt]"        # for dbt (or: uv add "tff-core[dbt]")
-# pip install "tff-core[sqlmesh]"  # for SQLMesh
-# pip install "tff-core[dataform]" # for Dataform
+# Or install permanently into your environment:
+pip install "tff-core[dbt]"        # or: uv add "tff-core[dbt]"
 
 # Catch layer violations, duplicate CTEs, and circular dependencies
 tff check
@@ -66,6 +62,19 @@ tff check
 # Calculate your repository architecture health score (0–100)
 tff health
 ```
+
+<details>
+<summary>Additional Supported Engines: SQLMesh & Google Cloud Dataform</summary>
+
+```bash
+# SQLMesh
+uvx --from "tff-core[sqlmesh]" tff check    # or: pip install "tff-core[sqlmesh]"
+
+# Google Cloud Dataform
+uvx --from "tff-core[dataform]" tff check   # or: pip install "tff-core[dataform]"
+```
+
+</details>
 
 ---
 

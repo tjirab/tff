@@ -331,13 +331,13 @@ rules:
 ### 4. Execute tff Commands
 ```bash
 # Calculate overall architecture health score:
-uvx tff-core health
+uvx --from "tff-core[dbt]" tff health
 
 # Inspect detailed violations grouped by connascence category:
-uvx tff-core lint --group-by connascence
+uvx --from "tff-core[dbt]" tff lint --group-by connascence
 
 # Generate standalone interactive HTML documentation and lineage graph:
-uvx tff-core docs --output gitlab_tff_report.html
+uvx --from "tff-core[dbt]" tff docs --output gitlab_tff_report.html
 ```
 
 ---
