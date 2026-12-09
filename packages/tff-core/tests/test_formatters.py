@@ -79,7 +79,7 @@ def test_format_github_annotation_error_and_warning():
     res_err = format_github_annotation(f_err)
     assert (
         res_err
-        == "::error file=models/marts/fct_orders.sql,line=42,title=ERR · Duplicate CTEs (Connascence of Algorithm)::! Duplicate CTE found in model. See https://tff.readthedocs.io/en/latest/rules_and_checks/#duplicate-ctes-duplicate_ctes"
+        == "::error file=models/marts/fct_orders.sql,line=42,title=ERR · Duplicate CTEs::! Duplicate CTE found in model. See https://tff.readthedocs.io/en/latest/rules_and_checks/#duplicate-ctes-duplicate_ctes"
     )
 
     f_warn = _make_finding(
@@ -93,7 +93,7 @@ def test_format_github_annotation_error_and_warning():
     # When line is not provided, it defaults to line 1
     assert (
         res_warn
-        == "::warning file=models/marts/bad_name.sql,line=1,title=WRN · Mart naming convention (Connascence of Name)::* Model in marts must start with fct_ or dim_. See https://tff.readthedocs.io/en/latest/rules_and_checks/#mart-naming-mart_naming"
+        == "::warning file=models/marts/bad_name.sql,line=1,title=WRN · Mart naming convention::* Model in marts must start with fct_ or dim_. See https://tff.readthedocs.io/en/latest/rules_and_checks/#mart-naming-mart_naming"
     )
 
 
@@ -106,7 +106,7 @@ def test_format_github_annotation_repo_level_no_path():
     res = format_github_annotation(f_repo)
     assert (
         res
-        == "::error title=ERR · Layer integrity (Dynamic Coupling & DAG Structure)::! Missing layers in config. See https://tff.readthedocs.io/en/latest/rules_and_checks/#layer-integrity-layer_integrity"
+        == "::error title=ERR · Layer integrity::! Missing layers in config. See https://tff.readthedocs.io/en/latest/rules_and_checks/#layer-integrity-layer_integrity"
     )
 
 
@@ -153,7 +153,7 @@ def test_format_github_annotation_with_coordinates():
     assert "endLine=45" in res
     assert "col=5" in res
     assert "endColumn=20" in res
-    assert "title=ERR · Duplicate CTEs (Connascence of Algorithm)" in res
+    assert "title=ERR · Duplicate CTEs" in res
 
 
 def test_format_github_annotation_custom_rule_no_category():
@@ -258,10 +258,10 @@ def test_emit_github_annotations_deduplication():
     # 3. (models/marts/customers.sql, ban_select_star) -> line 12
     # 4. (None, layer_integrity)
     assert len(lines) == 4
-    assert lines[0] == "::error file=models/marts/orders.sql,line=10,title=ERR · No SELECT * (Connascence of Name)::! SELECT * is prohibited. See https://tff.readthedocs.io/en/latest/rules_and_checks/#ban-select-ban_select_star"
-    assert lines[1] == "::error file=models/marts/orders.sql,line=5,title=ERR · Duplicate CTEs (Connascence of Algorithm)::! Duplicate CTE found. See https://tff.readthedocs.io/en/latest/rules_and_checks/#duplicate-ctes-duplicate_ctes"
-    assert lines[2] == "::error file=models/marts/customers.sql,line=12,title=ERR · No SELECT * (Connascence of Name)::! SELECT * is prohibited. See https://tff.readthedocs.io/en/latest/rules_and_checks/#ban-select-ban_select_star"
-    assert lines[3] == "::error title=ERR · Layer integrity (Dynamic Coupling & DAG Structure)::! Missing layers. See https://tff.readthedocs.io/en/latest/rules_and_checks/#layer-integrity-layer_integrity"
+    assert lines[0] == "::error file=models/marts/orders.sql,line=10,title=ERR · No SELECT *::! SELECT * is prohibited. See https://tff.readthedocs.io/en/latest/rules_and_checks/#ban-select-ban_select_star"
+    assert lines[1] == "::error file=models/marts/orders.sql,line=5,title=ERR · Duplicate CTEs::! Duplicate CTE found. See https://tff.readthedocs.io/en/latest/rules_and_checks/#duplicate-ctes-duplicate_ctes"
+    assert lines[2] == "::error file=models/marts/customers.sql,line=12,title=ERR · No SELECT *::! SELECT * is prohibited. See https://tff.readthedocs.io/en/latest/rules_and_checks/#ban-select-ban_select_star"
+    assert lines[3] == "::error title=ERR · Layer integrity::! Missing layers. See https://tff.readthedocs.io/en/latest/rules_and_checks/#layer-integrity-layer_integrity"
 
 
 def test_emit_github_annotations_prioritization_and_capping(tmp_path: Path):
@@ -443,6 +443,7 @@ def test_generate_sarif_report_structure(tmp_path: Path):
     assert r0["level"] == "error"
     assert r0["message"]["text"] == "Duplicate CTE found."
     assert r0["properties"]["model"] == "a"
+    assert r0["properties"]["connascence"] == "Connascence of Algorithm (CoA)"
     assert len(r0["locations"]) == 1
     loc0 = r0["locations"][0]["physicalLocation"]
     assert loc0["artifactLocation"]["uri"] == "models/a.sql"

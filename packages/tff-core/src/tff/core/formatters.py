@@ -18,15 +18,9 @@ from tff.core.utils.paths import (
 
 
 def _format_annotation_title(check: str, severity: str = "error") -> str:
-    """Format human-friendly rule label and connascence category with status signal."""
-    from tff.core.report import CONNASCENCE_CATEGORIES
-
+    """Format human-friendly rule label with status signal."""
     tag = "ERR" if severity == "error" else "WRN"
     label = CHECK_LABELS.get(check, check)
-    category = CONNASCENCE_CATEGORIES.get(check)
-    if category:
-        clean_cat = category.split(" (")[0]
-        return f"{tag} · {label} ({clean_cat})"
     return f"{tag} · {label}"
 
 
@@ -206,8 +200,16 @@ def generate_sarif_report(
                 }
             ]
 
+        props: dict[str, Any] = {}
         if f.model:
-            result["properties"] = {"model": f.model}
+            props["model"] = f.model
+        from tff.core.report import CONNASCENCE_CATEGORIES
+
+        conn_cat = CONNASCENCE_CATEGORIES.get(f.check)
+        if conn_cat:
+            props["connascence"] = conn_cat
+        if props:
+            result["properties"] = props
 
         results.append(result)
 
