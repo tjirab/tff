@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from contextvars import ContextVar, Token
 from dataclasses import dataclass
 import os
 from pathlib import Path
@@ -1251,10 +1252,16 @@ def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any
     return merged
 
 
+_SAFE_MODE_PIN: ContextVar[bool | None] = ContextVar("_SAFE_MODE_PIN", default=None)
+
+
 def is_safe_mode(safe_mode: bool | None = None) -> bool:
-    """Return True when untrusted Python/CLI execution is disabled via safe_mode or TFF_SAFE_MODE."""
+    """Return True when untrusted Python/CLI execution is disabled via safe_mode, pin, or TFF_SAFE_MODE."""
     if safe_mode is not None:
         return bool(safe_mode)
+    pinned = _SAFE_MODE_PIN.get()
+    if pinned is not None:
+        return pinned
     return os.environ.get("TFF_SAFE_MODE", "").strip().lower() in (
         "1",
         "true",
@@ -1263,21 +1270,35 @@ def is_safe_mode(safe_mode: bool | None = None) -> bool:
     )
 
 
-@contextmanager
-def safe_mode_env(enabled: bool) -> Generator[None, None, None]:
-    """Temporarily set or clear TFF_SAFE_MODE for the duration of a call."""
-    prev = os.environ.get("TFF_SAFE_MODE")
+def apply_safe_mode(enabled: bool) -> tuple[str | None, Token[bool | None]]:
+    """Pin safe mode in-process and sync TFF_SAFE_MODE, returning previous state for restoration."""
+    prev_env = os.environ.get("TFF_SAFE_MODE")
+    token = _SAFE_MODE_PIN.set(enabled)
     if enabled:
         os.environ["TFF_SAFE_MODE"] = "1"
     else:
         os.environ.pop("TFF_SAFE_MODE", None)
+    return prev_env, token
+
+
+def restore_safe_mode(prev_state: tuple[str | None, Token[bool | None]]) -> None:
+    """Restore TFF_SAFE_MODE and in-process safe mode pin from apply_safe_mode."""
+    prev_env, token = prev_state
+    _SAFE_MODE_PIN.reset(token)
+    if prev_env is None:
+        os.environ.pop("TFF_SAFE_MODE", None)
+    else:
+        os.environ["TFF_SAFE_MODE"] = prev_env
+
+
+@contextmanager
+def safe_mode_env(enabled: bool) -> Generator[None, None, None]:
+    """Temporarily pin safe mode and TFF_SAFE_MODE for the duration of a call."""
+    prev_state = apply_safe_mode(enabled)
     try:
         yield
     finally:
-        if prev is None:
-            os.environ.pop("TFF_SAFE_MODE", None)
-        else:
-            os.environ["TFF_SAFE_MODE"] = prev
+        restore_safe_mode(prev_state)
 
 
 def load_fitness_config(

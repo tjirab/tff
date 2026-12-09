@@ -326,11 +326,14 @@ def run_all_checks(
             name for name in CHECK_COLLECTORS if _check_enabled(config, name)
         ]
         if context is None and models is None:
-            assert_sqlmesh_safe_mode(roots)
-            context = Context(
-                paths=[str(r) for r in roots],
-                loader=FitnessLoader,
-            )
+            from tff.core.config import is_safe_mode, safe_mode_env
+
+            with safe_mode_env(is_safe_mode()):
+                assert_sqlmesh_safe_mode(roots)
+                context = Context(
+                    paths=[str(r) for r in roots],
+                    loader=FitnessLoader,
+                )
 
         if context is not None:
             findings.extend(collect_sqlmesh_findings(context, config=config, scoped_models=scoped_models))
@@ -366,11 +369,14 @@ def run_all_checks(
         )
 
         if context is None and (models is None or "sqlmesh" in selected):
-            assert_sqlmesh_safe_mode(roots)
-            context = Context(
-                paths=[str(r) for r in roots],
-                loader=FitnessLoader,
-            )
+            from tff.core.config import is_safe_mode, safe_mode_env
+
+            with safe_mode_env(is_safe_mode()):
+                assert_sqlmesh_safe_mode(roots)
+                context = Context(
+                    paths=[str(r) for r in roots],
+                    loader=FitnessLoader,
+                )
 
         mapped_models = (
             models

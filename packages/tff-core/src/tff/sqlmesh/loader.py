@@ -102,8 +102,17 @@ def wrap_core_rule(
 _wrap_core_rule_for_sqlmesh = wrap_core_rule
 
 
+_SQLMESH_PYTHON_DIRS: tuple[str, ...] = (
+    c.MACROS,
+    c.MODELS,
+    c.MATERIALIZATIONS,
+    c.SIGNALS,
+    c.LINTER,
+)
+
+
 def assert_sqlmesh_safe_mode(roots: t.Sequence[Path]) -> None:
-    """Block SQLMesh Python config execution when safe mode is enabled."""
+    """Block SQLMesh Python configs, models, macros, materializations, signals, and linters in safe mode."""
     if not is_safe_mode():
         return
     for root in roots:
@@ -117,6 +126,20 @@ def assert_sqlmesh_safe_mode(roots: t.Sequence[Path]) -> None:
                     "--safe-mode (set safe-mode: 'false' in GitHub Actions) for trusted repositories."
                 ),
             )
+        for subdir in _SQLMESH_PYTHON_DIRS:
+            sub_path = root / subdir
+            if not sub_path.is_dir():
+                continue
+            for py_file in sorted(sub_path.rglob("*.py")):
+                if py_file.is_file():
+                    raise TffConfigError(
+                        f"Loading Python file '{py_file}' in SQLMesh '{subdir}/' is disabled in --safe-mode.",
+                        path=py_file,
+                        hint=(
+                            f"Review local {subdir}/*.py files and re-run without --safe-mode "
+                            "(or set safe-mode: 'false' in GitHub Actions) for trusted repositories."
+                        ),
+                    )
 
 
 class FitnessLoader(SqlMeshLoader):
@@ -124,6 +147,7 @@ class FitnessLoader(SqlMeshLoader):
 
     def __init__(self, context, path: Path, **loader_kwargs: t.Any) -> None:
         super().__init__(context, path)
+        self._safe_mode = is_safe_mode(loader_kwargs.get("safe_mode"))
         config_path = loader_kwargs.get("fitness_functions_config", "fitness_functions.yaml")
         overrides = {
             key: value
@@ -134,9 +158,43 @@ class FitnessLoader(SqlMeshLoader):
             self.config_path,
             config_path=config_path,
             overrides=overrides or None,
+            safe_mode=self._safe_mode,
         )
         self._ff_config = ff_config
         self._fitness_config = ff_config
+
+    def _reject_python_files_in_safe_mode(self, subdir: str) -> None:
+        if not is_safe_mode(getattr(self, "_safe_mode", None)):
+            return
+        for path in self._glob_paths(
+            self.config_path / subdir,
+            ignore_patterns=self.config.ignore_patterns,
+            extension=".py",
+        ):
+            raise TffConfigError(
+                f"Loading Python file '{path}' in SQLMesh '{subdir}/' is disabled in --safe-mode.",
+                path=Path(path),
+                hint=(
+                    f"Review local {subdir}/*.py files and re-run without --safe-mode "
+                    "(or set safe-mode: 'false' in GitHub Actions) for trusted repositories."
+                ),
+            )
+
+    def _load_scripts(self) -> t.Tuple[t.Any, t.Any]:
+        self._reject_python_files_in_safe_mode(c.MACROS)
+        return super()._load_scripts()
+
+    def _load_python_models(self, *args: t.Any, **kwargs: t.Any) -> t.Any:
+        self._reject_python_files_in_safe_mode(c.MODELS)
+        return super()._load_python_models(*args, **kwargs)
+
+    def _load_materializations(self) -> None:
+        self._reject_python_files_in_safe_mode(c.MATERIALIZATIONS)
+        return super()._load_materializations()
+
+    def _load_signals(self) -> t.Any:
+        self._reject_python_files_in_safe_mode(c.SIGNALS)
+        return super()._load_signals()
 
     def _load_linting_rules(self) -> RuleSet:
         user_rules: UniqueKeyDict[str, type[SqlMeshRule]] = UniqueKeyDict("rules")
@@ -153,21 +211,14 @@ class FitnessLoader(SqlMeshLoader):
                 )
                 user_rules[wrapped.name] = wrapped
 
+        self._reject_python_files_in_safe_mode(c.LINTER)
+
         for path in self._glob_paths(
             self.config_path / c.LINTER,
             ignore_patterns=self.config.ignore_patterns,
             extension=".py",
         ):
             if os.path.getsize(path):
-                if is_safe_mode():
-                    raise TffConfigError(
-                        f"Loading custom Python linter rules from '{path}' is disabled in --safe-mode.",
-                        path=Path(path),
-                        hint=(
-                            "Review local linter/*.py files and re-run without --safe-mode "
-                            "(or set safe-mode: 'false' in GitHub Actions) for trusted repositories."
-                        ),
-                    )
                 self._track_file(path)
                 module = import_python_file(path, self.config_path)
                 _rule_exclude: t.Set[t.Type[SqlMeshRule]] = {SqlMeshRule}  # type: ignore[type-abstract]

@@ -26,11 +26,13 @@ from tff.core.adapter import (
 from tff.core.config import (
     LAYER_PRESETS,
     MISSING_CONFIG_NOTICE,
+    apply_safe_mode,
     detect_layer_preset,
     init_fitness_config,
     is_safe_mode,
     load_fitness_config,
     resolve_project_path,
+    restore_safe_mode,
 )
 from tff.core.exceptions import (
     TffDependencyError,
@@ -1774,10 +1776,7 @@ def _main_impl(argv: list[str] | None = None) -> int:
     args = parser.parse_args(args_list)
 
     safe_mode = is_safe_mode(getattr(args, "safe_mode", None))
-    if safe_mode:
-        os.environ["TFF_SAFE_MODE"] = "1"
-    else:
-        os.environ.pop("TFF_SAFE_MODE", None)
+    apply_safe_mode(safe_mode)
 
     is_debug = is_debug_enabled(args)
     setup_cli_logging(debug=is_debug)
@@ -2781,7 +2780,7 @@ def _is_debug_requested(argv: list[str] | None = None) -> bool:
 
 def main(argv: list[str] | None = None) -> int:
     orig_tff_no_cache = os.environ.get("TFF_NO_CACHE")
-    orig_tff_safe_mode = os.environ.get("TFF_SAFE_MODE")
+    orig_safe_mode_state = apply_safe_mode(is_safe_mode())
     console = Console(stderr=True)
     debug = _is_debug_requested(argv)
     try:
@@ -2809,10 +2808,7 @@ def main(argv: list[str] | None = None) -> int:
             os.environ.pop("TFF_NO_CACHE", None)
         else:
             os.environ["TFF_NO_CACHE"] = orig_tff_no_cache
-        if orig_tff_safe_mode is None:
-            os.environ.pop("TFF_SAFE_MODE", None)
-        else:
-            os.environ["TFF_SAFE_MODE"] = orig_tff_safe_mode
+        restore_safe_mode(orig_safe_mode_state)
 
 
 
