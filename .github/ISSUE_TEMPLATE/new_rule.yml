@@ -1,0 +1,55 @@
+name: Propose a New Rule or Check
+description: Propose a new architectural check or SQL rule (great for first-time contributors)
+title: "feat(rules): <short_rule_name>"
+labels: ["enhancement", "good first issue", "rules"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for proposing a new rule or architectural check for **tff**!
+        Before submitting, review our [Strategic Guardrails](https://tff.readthedocs.io/en/latest/contributing/#strategic-guardrails-product-boundaries):
+        `tff` focuses on DAG coupling, layer integrity, duplicate logic, and schema contracts—not SQL formatting (use SQLFluff) or live warehouse assertions (use dbt tests).
+  - type: dropdown
+    id: scope
+    attributes:
+      label: Rule Scope
+      description: Does this evaluate one model's SQL/metadata at a time, or cross-model DAG edges?
+      options:
+        - Single-model SQL / metadata rule (tff.core.rules — great first issue)
+        - Cross-model DAG architectural check (tff.core.checks)
+    validations:
+      required: true
+  - type: checkboxes
+    id: engines
+    attributes:
+      label: Applicable Transformation Engines
+      options:
+        - label: dbt
+        - label: SQLMesh
+        - label: Dataform
+    validations:
+      required: false
+  - type: textarea
+    id: justification
+    attributes:
+      label: Operational Impact & Architectural Justification
+      description: What production bug, coupling risk, or compute waste does this catch?
+      placeholder: e.g., Detects cross-database joins that bypass warehouse partitioning...
+    validations:
+      required: true
+  - type: textarea
+    id: example_sql
+    attributes:
+      label: Minimal Failing SQL / Config Example
+      description: Provide a small SQL or model snippet that should trigger this rule.
+      render: SQL
+    validations:
+      required: true
+  - type: input
+    id: expected_message
+    attributes:
+      label: Proposed Plain-Language Diagnostic & Fix Guidance
+      description: Concise message leading with operational impact and how to fix it.
+      placeholder: "e.g., Avoid CROSS JOIN without an explicit filter; replace with an equi-join."
+    validations:
+      required: false
