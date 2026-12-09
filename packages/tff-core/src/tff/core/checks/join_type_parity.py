@@ -10,6 +10,7 @@ from sqlglot import exp
 from sqlglot.optimizer.scope import Scope, traverse_scope
 
 from tff.core.report import LintFinding
+from tff.core.rules.base import extract_ast_span
 from tff.core.utils.paths import get_layer_from_path, model_path_relative
 
 if TYPE_CHECKING:
@@ -409,6 +410,7 @@ def _check_join_node(
                     f"with '{eq.expression.sql()}' ({right_type}) of mismatching data types. "
                     "Implicit type coercion prevents partition pruning and index scans, and may cause runtime failures."
                 )
+                line, col, end_line, end_col = extract_ast_span(eq)
                 findings.append(
                     LintFinding(
                         check="join_type_parity",
@@ -416,6 +418,10 @@ def _check_join_node(
                         model=model.name,
                         path=model_path_relative(model),
                         message=message,
+                        line=line,
+                        col=col,
+                        end_line=end_line,
+                        end_col=end_col,
                     )
                 )
 
@@ -462,6 +468,7 @@ def _check_join_node(
                         f"with '{right_repr}.{col_name}' ({right_type}) of mismatching data types. "
                         "Implicit type coercion prevents partition pruning and index scans, and may cause runtime failures."
                     )
+                    line, col, end_line, end_col = extract_ast_span(ident)
                     findings.append(
                         LintFinding(
                             check="join_type_parity",
@@ -469,5 +476,9 @@ def _check_join_node(
                             model=model.name,
                             path=model_path_relative(model),
                             message=message,
+                            line=line,
+                            col=col,
+                            end_line=end_line,
+                            end_col=end_col,
                         )
                     )

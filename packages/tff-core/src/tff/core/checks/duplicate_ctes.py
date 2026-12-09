@@ -12,6 +12,7 @@ import sqlglot.expressions as exp
 
 from tff.core.parallel import get_max_workers
 from tff.core.report import LintFinding
+from tff.core.rules.base import extract_ast_span
 from tff.core.utils.paths import get_layer_from_path, model_path_relative
 
 if TYPE_CHECKING:
@@ -203,6 +204,7 @@ def extract_model_cte_fingerprints(
                 min_ast_nodes,
             )
 
+        line, col, end_line, end_col = extract_ast_span(cte)
         results.append((
             h,
             {
@@ -211,6 +213,10 @@ def extract_model_cte_fingerprints(
                 "cte_name": cte_name,
                 "canonical_sql": canonical_sql,
                 "from_macro": is_macro,
+                "line": line,
+                "col": col,
+                "end_line": end_line,
+                "end_col": end_col,
             },
         ))
     return results
@@ -322,6 +328,10 @@ def collect_duplicate_cte_findings(
                         model=occ["model"],
                         path=model_path_relative(occ),
                         message=message,
+                        line=occ.get("line"),
+                        col=occ.get("col"),
+                        end_line=occ.get("end_line"),
+                        end_col=occ.get("end_col"),
                     )
                 )
 

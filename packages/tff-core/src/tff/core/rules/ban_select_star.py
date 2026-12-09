@@ -5,7 +5,7 @@ from __future__ import annotations
 import sqlglot.expressions as exp
 
 from tff.core.model import ModelRepresentation
-from tff.core.rules.base import Rule, RuleViolation
+from tff.core.rules.base import Rule, RuleViolation, extract_ast_span
 
 
 class BanSelectStar(Rule):
@@ -28,7 +28,12 @@ class BanSelectStar(Rule):
         for star in parsed.find_all(exp.Star):
             if isinstance(star.parent, (exp.Count, exp.Distinct)) and star.find_ancestor(exp.Count) is not None:
                 continue
+            line, col, end_line, end_col = extract_ast_span(star)
             return self.violation(
-                ["SELECT * is prohibited. Explicitly name your columns to reduce coupling."]
+                ["SELECT * is prohibited. Explicitly name your columns to reduce coupling."],
+                line=line,
+                col=col,
+                end_line=end_line,
+                end_col=end_col,
             )
         return None

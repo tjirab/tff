@@ -28,8 +28,10 @@ def serialize_finding(f: LintFinding) -> dict[str, Any]:
         "model": f.model,
         "path": f.path,
     }
-    if getattr(f, "line", None) is not None:
-        data["line"] = f.line
+    for attr in ("line", "col", "end_line", "end_col"):
+        value = getattr(f, attr, None)
+        if value is not None:
+            data[attr] = value
     return data
 
 

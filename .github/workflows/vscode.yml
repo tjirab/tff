@@ -1,0 +1,33 @@
+name: VS Code Extension
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "editors/vscode/**"
+  pull_request:
+    paths:
+      - "editors/vscode/**"
+
+permissions:
+  contents: read
+
+jobs:
+  build-vscode-extension:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: editors/vscode
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "20"
+
+      - name: Install dependencies and compile TypeScript
+        run: |
+          npm install
+          npm run compile
