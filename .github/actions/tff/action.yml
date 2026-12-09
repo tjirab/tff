@@ -82,6 +82,10 @@ inputs:
     description: "Enable caching of .tff_cache (AST cache) across GitHub Actions workflows"
     required: false
     default: "true"
+  safe-mode:
+    description: "Block arbitrary local Python plugins, SQLMesh Python rules/config.py, and CLI subprocesses on PRs"
+    required: false
+    default: "true"
 
 outputs:
   health-score:
@@ -226,6 +230,7 @@ runs:
         INPUT_ONLY_CHANGED: ${{ inputs.only-changed }}
         INPUT_DELTA_ONLY: ${{ inputs.delta-only }}
         INPUT_COMPACT_LEDGER: ${{ inputs.compact-ledger }}
+        INPUT_SAFE_MODE: ${{ inputs.safe-mode }}
       run: |
         ARGS=()
         while IFS= read -r p; do
@@ -271,6 +276,15 @@ runs:
         if [ "${INPUT_COMPACT_LEDGER}" = "false" ]; then
           ARGS+=("--no-compact-ledger")
         fi
+        SAFE_MODE_NORM="$(printf '%s' "${INPUT_SAFE_MODE}" | tr '[:upper:]' '[:lower:]' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+        case "${SAFE_MODE_NORM}" in
+          false|0|no|off)
+            ARGS+=("--no-safe-mode")
+            ;;
+          *)
+            ARGS+=("--safe-mode")
+            ;;
+        esac
         if [ -n "${GITHUB_BASE_REF}" ]; then
           ARGS+=("--base-ref" "${GITHUB_BASE_REF}")
         fi

@@ -26,10 +26,13 @@ from tff.core.adapter import (
 from tff.core.config import (
     LAYER_PRESETS,
     MISSING_CONFIG_NOTICE,
+    apply_safe_mode,
     detect_layer_preset,
     init_fitness_config,
+    is_safe_mode,
     load_fitness_config,
     resolve_project_path,
+    restore_safe_mode,
 )
 from tff.core.exceptions import (
     TffDependencyError,
@@ -1038,6 +1041,23 @@ def _main_impl(argv: list[str] | None = None) -> int:
         help="Enable verbose debug logging output",
     )
 
+    safe_mode_parent = argparse.ArgumentParser(add_help=False)
+    safe_mode_parent.add_argument(
+        "--safe-mode",
+        "--no-plugins",
+        dest="safe_mode",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Block local Python plugins, SQLMesh Python rules/config.py, target .venv injection, and CLI subprocesses",
+    )
+    safe_mode_parent.add_argument(
+        "--no-safe-mode",
+        dest="safe_mode",
+        action="store_false",
+        default=argparse.SUPPRESS,
+        help="Allow local Python plugins and CLI subprocesses (overrides TFF_SAFE_MODE)",
+    )
+
     parser = TffArgumentParser(
         prog="tff",
         description=f"tff {__version__} - Run Transformation Fitness Function (tff) checks",
@@ -1061,7 +1081,7 @@ def _main_impl(argv: list[str] | None = None) -> int:
     lint_parser = subparsers.add_parser(
         "lint",
         aliases=["check"],
-        parents=[debug_parent],
+        parents=[debug_parent, safe_mode_parent],
         help="Run all enabled fitness checks (alias: check)",
     )
     lint_parser.add_argument(
@@ -1196,7 +1216,7 @@ def _main_impl(argv: list[str] | None = None) -> int:
     )
 
     health_parser = subparsers.add_parser(
-        "health", parents=[debug_parent], help="Show project health report and scores"
+        "health", parents=[debug_parent, safe_mode_parent], help="Show project health report and scores"
     )
     health_parser.add_argument(
         "--project",
@@ -1309,7 +1329,7 @@ def _main_impl(argv: list[str] | None = None) -> int:
     # Info subcommand
     info_parser = subparsers.add_parser(
         "info",
-        parents=[debug_parent],
+        parents=[debug_parent, safe_mode_parent],
         help="Show configuration and environment information",
         description="Show configuration and environment information",
     )
@@ -1379,7 +1399,7 @@ def _main_impl(argv: list[str] | None = None) -> int:
     # Docs subcommand
     docs_parser = subparsers.add_parser(
         "docs",
-        parents=[debug_parent],
+        parents=[debug_parent, safe_mode_parent],
         help="Generate HTML documentation and health dashboard",
         description="Generate HTML documentation and health dashboard",
     )
@@ -1497,7 +1517,7 @@ def _main_impl(argv: list[str] | None = None) -> int:
     # Action subcommand
     action_parser = subparsers.add_parser(
         "action",
-        parents=[debug_parent],
+        parents=[debug_parent, safe_mode_parent],
         help="Run tff GitHub Action pipeline (health scoring, baseline comparison, PR comment)",
         description="Run tff checks, compare against base branch, emit GitHub annotations, and create/update PR comments",
     )
@@ -1668,7 +1688,7 @@ def _main_impl(argv: list[str] | None = None) -> int:
 
     explain_parser = subparsers.add_parser(
         "explain",
-        parents=[debug_parent],
+        parents=[debug_parent, safe_mode_parent],
         help="Explain a fitness check, connascence category, and remediation steps",
         description="Explain a fitness check, connascence category, and remediation steps",
     )
@@ -1723,7 +1743,7 @@ def _main_impl(argv: list[str] | None = None) -> int:
 
     rules_parser = subparsers.add_parser(
         "rules",
-        parents=[debug_parent],
+        parents=[debug_parent, safe_mode_parent],
         help="List all available fitness checks and linter rules",
         description="List all available fitness checks and linter rules",
     )
@@ -1754,6 +1774,9 @@ def _main_impl(argv: list[str] | None = None) -> int:
         args_list = ["explain", *[a for a in args_list[1:] if a != "for"]]
 
     args = parser.parse_args(args_list)
+
+    safe_mode = is_safe_mode(getattr(args, "safe_mode", None))
+    apply_safe_mode(safe_mode)
 
     is_debug = is_debug_enabled(args)
     setup_cli_logging(debug=is_debug)
@@ -1827,8 +1850,9 @@ def _main_impl(argv: list[str] | None = None) -> int:
     args.project = project_roots[0]
     project_root = project_roots[0]
 
-    # Register target projects' virtualenv site-packages if present
-    target_site_packages = _inject_target_venv(project_roots)
+    # Register target projects' virtualenv site-packages if present (disabled in --safe-mode)
+    safe_mode_active = is_safe_mode(getattr(args, "safe_mode", None))
+    target_site_packages = [] if safe_mode_active else _inject_target_venv(project_roots)
 
     if args.command == "info":
         # Run info command: show diagnostics
@@ -2756,6 +2780,7 @@ def _is_debug_requested(argv: list[str] | None = None) -> bool:
 
 def main(argv: list[str] | None = None) -> int:
     orig_tff_no_cache = os.environ.get("TFF_NO_CACHE")
+    orig_safe_mode_state = apply_safe_mode(is_safe_mode())
     console = Console(stderr=True)
     debug = _is_debug_requested(argv)
     try:
@@ -2783,6 +2808,7 @@ def main(argv: list[str] | None = None) -> int:
             os.environ.pop("TFF_NO_CACHE", None)
         else:
             os.environ["TFF_NO_CACHE"] = orig_tff_no_cache
+        restore_safe_mode(orig_safe_mode_state)
 
 
 

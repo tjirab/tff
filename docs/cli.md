@@ -75,6 +75,8 @@ tff check [options]
 | `--no-cache` | Flag | `false` | Disable disk-based AST caching in `.tff_cache/`. |
 | `--clear-cache` | Flag | `false` | Clear the persistent `.tff_cache/` directory before running. |
 | `--no-log` | Flag | `false` | Disable writing execution logs to `.tff_logs/lint/`. |
+| `--safe-mode`, `--no-plugins` | Flag | `false` | Block local Python `plugins`, SQLMesh `linter/*.py` / `config.py`, target `.venv` injection, and CLI subprocesses (or set `TFF_SAFE_MODE=1`). |
+| `--no-safe-mode` | Flag | `false` | Explicitly allow local Python plugins and subprocesses (overrides `TFF_SAFE_MODE`). |
 | `--debug` | Flag | `false` | Enable verbose debug logging output to stderr. |
 
 ### Examples

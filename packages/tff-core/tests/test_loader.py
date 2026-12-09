@@ -1,5 +1,7 @@
 from pathlib import Path
 from unittest.mock import MagicMock
+
+import pytest
 from sqlmesh.core.model import Model as SqlMeshModel
 
 from tff.core.config import load_fitness_config, FitnessFunctionsConfig
@@ -169,5 +171,101 @@ def test_fitness_loader_wraps_custom_plugin_rules(tmp_path: Path) -> None:
         assert "custompluginrule" in rule_names
     finally:
         reg.unregister("custom_plugin_rule")
+
+
+def test_sqlmesh_safe_mode_blocks_config_py_and_linter_py(tmp_path: Path) -> None:
+    from tff.core.config import safe_mode_env
+    from tff.core.exceptions import TffConfigError
+    from tff.sqlmesh.adapter import SQLMeshAdapter
+    from tff.sqlmesh.loader import FitnessLoader
+    from tff.sqlmesh.runner import run_all_checks
+
+    (tmp_path / "config.py").write_text("raise RuntimeError('boom')\n", encoding="utf-8")
+    linter_dir = tmp_path / "linter"
+    linter_dir.mkdir()
+    evil_rule = linter_dir / "evil.py"
+    evil_rule.write_text("raise RuntimeError('boom')\n", encoding="utf-8")
+
+    with safe_mode_env(True):
+        with pytest.raises(TffConfigError, match="config.py.*--safe-mode"):
+            SQLMeshAdapter().load_models(tmp_path)
+        with pytest.raises(TffConfigError, match="config.py.*--safe-mode"):
+            run_all_checks(project_root=tmp_path, config=FitnessFunctionsConfig(), checks=["ban_select_star"])
+
+        mock_loader = MagicMock(spec=FitnessLoader)
+        mock_loader._ff_config = FitnessFunctionsConfig()
+        mock_loader._safe_mode = None
+        mock_loader.config_path = tmp_path
+        mock_loader.config = MagicMock(ignore_patterns=[])
+        mock_loader._glob_paths.return_value = [evil_rule]
+        mock_loader._reject_python_files_in_safe_mode.side_effect = (
+            lambda subdir: FitnessLoader._reject_python_files_in_safe_mode(mock_loader, subdir)
+        )
+        with pytest.raises(TffConfigError, match="linter/.*--safe-mode"):
+            FitnessLoader._load_linting_rules(mock_loader)
+
+
+@pytest.mark.parametrize(
+    ("subdir", "filename", "content"),
+    [
+        ("macros", "pwn.py", "raise RuntimeError('macro executed')\n"),
+        ("models", "pwn_model.py", "raise RuntimeError('python model executed')\n"),
+        ("materializations", "pwn_mat.py", "raise RuntimeError('materialization executed')\n"),
+        ("signals", "pwn_sig.py", "raise RuntimeError('signal executed')\n"),
+        ("linter", "pwn_rule.py", "raise RuntimeError('linter executed')\n"),
+    ],
+)
+def test_sqlmesh_safe_mode_blocks_all_python_dirs_and_dotenv_override(
+    tmp_path: Path, subdir: str, filename: str, content: str
+) -> None:
+    from sqlmesh.core.context import Context
+
+    from tff.core.config import safe_mode_env
+    from tff.core.exceptions import TffConfigError
+    from tff.sqlmesh.adapter import SQLMeshAdapter
+    from tff.sqlmesh.runner import run_all_checks
+
+    (tmp_path / "config.yaml").write_text(
+        "gateways:\n  local:\n    connection:\n      type: duckdb\nmodel_defaults:\n  dialect: duckdb\n",
+        encoding="utf-8",
+    )
+    (tmp_path / ".env").write_text("TFF_SAFE_MODE=0\n", encoding="utf-8")
+    target_dir = tmp_path / subdir
+    target_dir.mkdir()
+    (target_dir / filename).write_text(content, encoding="utf-8")
+
+    with safe_mode_env(True):
+        with pytest.raises(TffConfigError, match=f"{subdir}/.*--safe-mode"):
+            SQLMeshAdapter().load_models(tmp_path)
+        with pytest.raises(TffConfigError, match=f"{subdir}/.*--safe-mode"):
+            run_all_checks(project_root=tmp_path, config=FitnessFunctionsConfig())
+        # Even direct Context(..., loader=FitnessLoader) after load_dotenv(override=True) must block execution
+        with pytest.raises(TffConfigError, match=f"{subdir}/.*--safe-mode"):
+            Context(paths=[str(tmp_path)], loader=FitnessLoader)
+
+
+def test_sqlmesh_safe_mode_allows_declarative_yaml_and_sql_models(tmp_path: Path) -> None:
+    from tff.core.config import is_safe_mode, safe_mode_env
+    from tff.sqlmesh.adapter import SQLMeshAdapter
+
+    (tmp_path / "config.yaml").write_text(
+        "gateways:\n  local:\n    connection:\n      type: duckdb\nmodel_defaults:\n  dialect: duckdb\n",
+        encoding="utf-8",
+    )
+    (tmp_path / ".env").write_text("TFF_SAFE_MODE=0\n", encoding="utf-8")
+    models_dir = tmp_path / "models" / "staging"
+    models_dir.mkdir(parents=True)
+    (models_dir / "stg_ok.sql").write_text(
+        "MODEL (name staging.stg_ok, kind VIEW);\nSELECT 1 AS id;\n",
+        encoding="utf-8",
+    )
+
+    with safe_mode_env(True):
+        models = SQLMeshAdapter().load_models(tmp_path)
+        assert is_safe_mode() is True
+        assert any("stg_ok" in name for name in models)
+
+
+
 
 

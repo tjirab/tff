@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from conftest import _make_model
 from tff.dbt.manifest import load_dbt_models
 from tff.dbt.runner import run_all_checks
@@ -1416,6 +1418,19 @@ def test_dbt_adapter_forwards_manifest_path(tmp_path: Path) -> None:
     )
     assert checked == 1
     assert isinstance(findings, list)
+
+
+def test_dbt_safe_mode_blocks_dbt_parse_fallback(tmp_path: Path) -> None:
+    from unittest.mock import patch
+    from tff.core.config import safe_mode_env
+    from tff.core.exceptions import TffManifestNotFoundError
+    from tff.dbt.manifest import _load_single_manifest
+
+    with safe_mode_env(True), patch("tff.dbt.manifest._run_dbt_parse") as mock_parse:
+        with pytest.raises(TffManifestNotFoundError, match="--safe-mode"):
+            _load_single_manifest(tmp_path)
+        mock_parse.assert_not_called()
+
 
 
 

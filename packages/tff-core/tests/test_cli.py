@@ -2979,6 +2979,40 @@ def test_cli_action_new_flags(tmp_path: Path) -> None:
         assert ns.compact_ledger is False
 
 
+@pytest.mark.parametrize(
+    ("flag", "env_val", "expect_venv_injected", "expect_exit"),
+    [
+        (["--safe-mode"], None, False, 1),
+        (["--no-plugins"], None, False, 1),
+        (["--no-safe-mode"], "1", True, 0),
+    ],
+)
+def test_cli_safe_mode_venv_and_plugins(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    flag: list[str],
+    env_val: str | None,
+    expect_venv_injected: bool,
+    expect_exit: int,
+) -> None:
+    (tmp_path / "dbt_project.yml").touch()
+    plugin_file = tmp_path / "p.py"
+    plugin_file.write_text("# harmless test plugin\n", encoding="utf-8")
+    (tmp_path / "fitness_functions.yaml").write_text("plugins:\n  - p.py\n", encoding="utf-8")
+    if env_val is not None:
+        monkeypatch.setenv("TFF_SAFE_MODE", env_val)
+
+    mock_adapter = MagicMock()
+    mock_adapter.run_checks.return_value = ([], 0, [])
+    with patch("tff.core.cli._get_adapter", return_value=mock_adapter), \
+         patch("tff.core.cli._inject_target_venv", return_value=[]) as mock_venv:
+        code = main(["lint", "-p", str(tmp_path), "--no-log", *flag])
+        assert code == expect_exit
+        assert mock_venv.called is expect_venv_injected
+    assert os.environ.get("TFF_SAFE_MODE") == env_val
+
+
+
 
 
 

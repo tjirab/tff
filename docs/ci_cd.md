@@ -71,6 +71,7 @@ jobs:
 | `delta-only` | Delta mode: only gate, annotate, and report violations newly introduced vs base branch/manifest | `false` | No |
 | `compact-ledger` | Group PR comment ledger rows by model and rule (`(N×)` summary rows) | `true` | No |
 | `cache` | Enable caching of `.tff_cache` (AST cache) across GitHub Actions workflows | `true` | No |
+| `safe-mode` | Block arbitrary local Python plugins, SQLMesh `linter/*.py`/`config.py`, and CLI subprocesses on untrusted PRs | `true` | No |
 
 #### Outputs
 

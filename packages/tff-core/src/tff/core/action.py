@@ -22,7 +22,7 @@ from tff.core.adapter import (
     get_adapter,
     normalize_project_roots,
 )
-from tff.core.config import load_fitness_config
+from tff.core.config import is_safe_mode, load_fitness_config, safe_mode_env
 from tff.core.formatters import emit_github_annotations
 from tff.core.health import (
     _get_action_phrase,
@@ -1207,6 +1207,11 @@ def write_github_step_summary(content: str) -> None:
 
 def execute_action(args: argparse.Namespace) -> int:
     """Execute tff GitHub Action pipeline."""
+    with safe_mode_env(is_safe_mode(getattr(args, "safe_mode", None))):
+        return _execute_action_impl(args)
+
+
+def _execute_action_impl(args: argparse.Namespace) -> int:
     projects_val = getattr(args, "projects", None)
     project_val = getattr(args, "project", None)
     if isinstance(projects_val, (list, tuple)) and projects_val:

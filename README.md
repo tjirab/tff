@@ -115,9 +115,9 @@ Complete specifications, configuration guides, and architectural documentation a
 
 ## Security & Trust Model
 
-> **Trust model:** `tff` dynamically loads and executes custom Python linter rules from your project's `linter/` directory (in SQLMesh projects) or configured plugin paths, and reads filesystem paths declared in `fitness_functions.yaml` and related JSON files (such as schema contract groups or exclusion files).
+> **Trust model:** By default locally, `tff` loads custom Python rules from `plugins:` or SQLMesh `linter/` directories and can invoke `dbt parse` / `dataform compile` when precompiled manifests are missing.
 >
-> **Run `tff` only against repositories you trust**, the same as you would run `sqlmesh plan`, `dbt compile`, or `make test`. Do not run `tff check` or `tff lint` on untrusted repositories without first reviewing project Python scripts and configuration files.
+> **CI & Untrusted Repositories (`--safe-mode`):** Use `tff check --safe-mode` (alias `--no-plugins`, enabled by default via `safe-mode: "true"` in `tjirab/tff@v1`) when auditing untrusted pull requests. Safe mode blocks local Python `plugins:`, SQLMesh `config.py` / `linter/*.py`, target `.venv` injection, and compilation subprocesses, requiring precompiled manifests/YAML configs instead.
 
 ---
 
