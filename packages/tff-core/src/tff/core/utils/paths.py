@@ -77,10 +77,10 @@ def is_finding_in_files(
 
 
 def _find_base_index(parts: tuple[str, ...]) -> int:
-    for base in ("models", "definitions"):
+    for base in ("models", "definitions", "assets"):
         if base in parts:
             return parts.index(base)
-    raise ValueError("Neither 'models' nor 'definitions' found in path")
+    raise ValueError("None of 'models', 'definitions', or 'assets' found in path")
 
 
 def get_layer_from_path(path: str, layer_order: list[str] | None = None) -> str | None:
@@ -152,8 +152,8 @@ def get_layer_and_domain(
             domain = parts[models_index + 1]
 
         if domain:
-            for ext in (".sql", ".sqlx"):
-                if domain.endswith(ext):
+            for ext in (".asset.yml", ".asset.yaml", ".sql", ".sqlx", ".py", ".r", ".yml", ".yaml"):
+                if domain.lower().endswith(ext):
                     domain = domain[:-len(ext)]
                     break
 

@@ -23,9 +23,14 @@ class FilenameEqualsModelname(Rule):
         if not rule_config.should_run(layer):
             return None
 
+        p = Path(model.path)
+        stem = p.stem
+        if p.name.lower().endswith((".asset.yml", ".asset.yaml")):
+            stem = p.name.rsplit(".", 2)[0]
+
         return (
             self.violation()
-            if (model.name.split(".")[-1] != Path(model.path).stem)
+            if (model.name.split(".")[-1] != stem)
             and not model.is_symbolic
             else None
         )

@@ -132,6 +132,7 @@ def extract_and_register_from_module(
                 obj.__module__.startswith("tff.dbt")
                 or obj.__module__.startswith("tff.sqlmesh")
                 or obj.__module__.startswith("tff.dataform")
+                or obj.__module__.startswith("tff.bruin")
                 or obj.__module__.startswith("tff.core")
             )
             if not is_builtin_adapter and (

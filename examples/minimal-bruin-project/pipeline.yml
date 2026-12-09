@@ -1,0 +1,3 @@
+name: minimal_bruin_project
+default_connections:
+  duckdb: duckdb-default

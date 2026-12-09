@@ -332,7 +332,7 @@ def _format_provider_status_display(
     target_site_packages: Sequence[str] | None = None,
 ) -> str:
     """Return formatted status string for the provider (e.g. 'dbt (core)', 'sqlmesh (sqlmesh 0.236.2 enabled)')."""
-    if provider in ("dbt", "dataform"):
+    if provider in ("dbt", "dataform", "bruin"):
         return f"{provider} [dim](core)[/dim]"
     if provider == "sqlmesh":
         has_sqlmesh, sqlmesh_ver = _get_sqlmesh_info(target_site_packages)
@@ -517,6 +517,8 @@ def _explain_single_check(check: CheckDefinition, console: Console | None = None
             prov_names.append("dbt")
         elif p.lower() == "dataform":
             prov_names.append("Dataform")
+        elif p.lower() == "bruin":
+            prov_names.append("Bruin")
         else:
             prov_names.append(p)
     console.print(f"[bold]Provider:[/bold]   {', '.join(prov_names)}")
@@ -1981,10 +1983,13 @@ def _main_impl(argv: list[str] | None = None) -> int:
             ver_table.add_row(
                 "  [bold]dataform integration[/bold]", f"{tff_ver_display} [dim](core)[/dim]"
             )
+            ver_table.add_row(
+                "  [bold]bruin integration[/bold]", f"{tff_ver_display} [dim](core)[/dim]"
+            )
             from tff.core.adapter import get_available_providers
 
             for prov in get_available_providers():
-                if prov not in ("dbt", "sqlmesh", "dataform"):
+                if prov not in ("dbt", "sqlmesh", "dataform", "bruin"):
                     ver_table.add_row(
                         f"  [bold]{prov} integration[/bold]", "[bold blue]plugin[/bold blue]"
                     )
@@ -2033,6 +2038,7 @@ def _main_impl(argv: list[str] | None = None) -> int:
                     "tff-core": tff_ver,
                     "dbt": "core",
                     "dataform": "core",
+                    "bruin": "core",
                     "sqlmesh": (
                         sqlmesh_ver
                         if sqlmesh_ver
@@ -2041,7 +2047,7 @@ def _main_impl(argv: list[str] | None = None) -> int:
                     **{
                         p: "plugin"
                         for p in get_available_providers()
-                        if p not in ("dbt", "sqlmesh", "dataform")
+                        if p not in ("dbt", "sqlmesh", "dataform", "bruin")
                     },
                 }
             print(json.dumps(info_payload, indent=2))

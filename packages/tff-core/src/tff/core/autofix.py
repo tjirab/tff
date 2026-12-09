@@ -246,6 +246,46 @@ def sync_dataform_model_name(content: str, new_name_stem: str) -> str:
     return content
 
 
+def _replace_yaml_asset_name(block: str, new_name_stem: str) -> str:
+    """Replace the YAML `name:` value in a Bruin metadata block, preserving schema qualification."""
+    name_match = re.search(
+        r"^(\s*name\s*:\s*)(['\"]?)([^\s'\"#]+)\2",
+        block,
+        re.MULTILINE,
+    )
+    if not name_match:
+        return block
+
+    prefix, quote, full_ident = name_match.group(1), name_match.group(2), name_match.group(3)
+    parts = full_ident.split(".")
+    new_ident = ".".join([*parts[:-1], new_name_stem])
+    if new_ident == full_ident:
+        return block
+
+    return (
+        block[: name_match.start()]
+        + f"{prefix}{quote}{new_ident}{quote}"
+        + block[name_match.end() :]
+    )
+
+
+def sync_bruin_model_name(content: str, new_name_stem: str) -> str:
+    """Update the asset `name:` inside a Bruin SQL, Python, or YAML asset to match new_name_stem."""
+    for pattern in (
+        re.compile(r"(/\*\s*@bruin\b)(.*?)(@bruin\s*\*/)", re.DOTALL),
+        re.compile(r'("""\s*@bruin\b)(.*?)(@bruin\s*""")', re.DOTALL),
+        re.compile(r"('''\s*@bruin\b)(.*?)(@bruin\s*''')", re.DOTALL),
+    ):
+        match = pattern.search(content)
+        if match:
+            updated_block = _replace_yaml_asset_name(match.group(2), new_name_stem)
+            if updated_block == match.group(2):
+                return content
+            return content[: match.start(2)] + updated_block + content[match.end(2) :]
+
+    return _replace_yaml_asset_name(content, new_name_stem)
+
+
 def apply_autofixes(
     project_root: Path | Sequence[Path],
     provider: str | PipelineAdapter,
@@ -299,24 +339,37 @@ def apply_autofixes(
             for f in file_findings
             if f.check in ("filenameequalsmodelname", "filename_equals_modelname")
         ]
-        if name_sync_findings and abs_path.suffix in (".sql", ".sqlx"):
-            provider_name = getattr(adapter, "provider_name", str(provider)).lower()
+        provider_name = getattr(adapter, "provider_name", str(provider)).lower()
+        supported_suffixes = (
+            (".sql", ".sqlx", ".py", ".yml", ".yaml")
+            if provider_name == "bruin"
+            else (".sql", ".sqlx")
+        )
+        if name_sync_findings and abs_path.suffix.lower() in supported_suffixes:
             is_sqlmesh = provider_name == "sqlmesh"
             is_dataform = provider_name == "dataform" or abs_path.suffix == ".sqlx"
+            is_bruin = provider_name == "bruin"
+            target_stem = (
+                abs_path.name.rsplit(".", 2)[0]
+                if abs_path.name.lower().endswith((".asset.yml", ".asset.yaml"))
+                else abs_path.stem
+            )
 
             try:
                 content = abs_path.read_text(encoding="utf-8")
                 if is_dataform:
-                    new_content = sync_dataform_model_name(content, abs_path.stem)
+                    new_content = sync_dataform_model_name(content, target_stem)
+                elif is_bruin:
+                    new_content = sync_bruin_model_name(content, target_stem)
                 elif is_sqlmesh or re.search(r"\bMODEL\s*\(", content, re.IGNORECASE):
-                    new_content = sync_sqlmesh_model_name(content, abs_path.stem)
+                    new_content = sync_sqlmesh_model_name(content, target_stem)
                 else:
                     new_content = content
 
                 if new_content != content:
                     atomic_write(abs_path, new_content)
                     applied_logs.append(
-                        f"Synchronized model name to '{abs_path.stem}' in {abs_path.name}"
+                        f"Synchronized model name to '{target_stem}' in {abs_path.name}"
                     )
             except Exception as e:
                 applied_logs.append(

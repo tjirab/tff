@@ -32,7 +32,7 @@ class PipelineAdapter(ABC):
     @property
     @abstractmethod
     def provider_name(self) -> str:
-        """The identifier string for this provider, e.g. 'dbt', 'sqlmesh', 'dataform'."""
+        """The identifier string for this provider, e.g. 'dbt', 'sqlmesh', 'dataform', 'bruin'."""
         raise NotImplementedError
 
     @abstractmethod
@@ -95,6 +95,7 @@ ADAPTER_CLASSES: dict[str, tuple[str, str]] = {
     "dbt": ("tff.dbt.adapter", "DBTAdapter"),
     "sqlmesh": ("tff.sqlmesh.adapter", "SQLMeshAdapter"),
     "dataform": ("tff.dataform.adapter", "DataformAdapter"),
+    "bruin": ("tff.bruin.adapter", "BruinAdapter"),
 }
 
 _REGISTERED_ADAPTERS: dict[
@@ -212,6 +213,17 @@ def get_adapter(provider: str) -> PipelineAdapter:
                     package_hint="tff-core[dataform]",
                     original_error=e,
                 ) from e
+        elif provider == "bruin":
+            try:
+                mod = importlib.import_module(module_name)
+            except ImportError as e:  # pragma: no cover
+                raise TffDependencyError(
+                    "Bruin project detected, but tff is not installed with bruin support.",
+                    hint='Please install it using: pip install "tff-core[bruin]" or uv add "tff-core[bruin]"',
+                    provider="bruin",
+                    package_hint="tff-core[bruin]",
+                    original_error=e,
+                ) from e
         else:
             mod = importlib.import_module(module_name)
 
@@ -225,7 +237,7 @@ def get_adapter(provider: str) -> PipelineAdapter:
 
     raise TffProviderError(
         f"Unknown provider: {provider}",
-        hint="Supported providers: dbt, sqlmesh, dataform",
+        hint="Supported providers: dbt, sqlmesh, dataform, bruin",
         provider=provider,
     )
 
@@ -310,8 +322,57 @@ def is_sqlmesh_project(project_root: Path, has_dbt_project: bool = False) -> boo
     return False
 
 
+def is_bruin_project(project_root: Path) -> bool:
+    """Check if project_root contains Bruin configuration."""
+    if (project_root / ".bruin.yml").is_file():
+        return True
+
+    for fname in ("pipeline.yml", "pipeline.yaml"):
+        p_file = project_root / fname
+        if p_file.is_file():
+            if (project_root / "assets").is_dir():
+                return True
+            try:
+                data = yaml.safe_load(p_file.read_text(encoding="utf-8", errors="ignore"))
+                if isinstance(data, dict) and any(
+                    k in data
+                    for k in ("default_connections", "default", "schedule", "catchup", "name")
+                ):
+                    return True
+            except Exception:
+                pass
+
+    try:
+        for child in project_root.iterdir():
+            if child.is_dir() and not child.name.startswith("."):
+                if (
+                    ((child / "pipeline.yml").is_file() or (child / "pipeline.yaml").is_file())
+                    and (child / "assets").is_dir()
+                ):
+                    return True
+    except OSError:
+        pass
+
+    return False
+
+
 def _detect_provider_from_models(project_root: Path) -> str | None:
-    """Disambiguate or detect provider by inspecting files under models/."""
+    """Disambiguate or detect provider by inspecting files under models/ or assets/."""
+    assets_dir = project_root / "assets"
+    if assets_dir.is_dir():
+        try:
+            for ext in ("*.asset.yml", "*.asset.yaml", "*.sql", "*.py"):
+                for file_path in assets_dir.rglob(ext):
+                    if not file_path.is_file():
+                        continue
+                    if file_path.name.lower().endswith((".asset.yml", ".asset.yaml")):
+                        return "bruin"
+                    content = file_path.read_text(encoding="utf-8", errors="ignore")
+                    if "@bruin" in content:
+                        return "bruin"
+        except OSError:
+            pass
+
     models_dir = project_root / "models"
     if not models_dir.is_dir():
         return None
@@ -412,19 +473,23 @@ def _detect_provider_single(
         project_root / "dataform.json"
     ).exists()
 
+    # Check for Bruin signature files
+    is_bruin = is_bruin_project(project_root)
+
     detected = [
         p
         for p, found in [
             ("dbt", is_dbt),
             ("sqlmesh", is_sqlmesh),
             ("dataform", is_dataform),
+            ("bruin", is_bruin),
         ]
         if found
     ]
 
     # Check registered or entry-point adapters
     for prov in get_available_providers():
-        if prov in ("dbt", "sqlmesh", "dataform"):
+        if prov in ("dbt", "sqlmesh", "dataform", "bruin"):
             continue
         try:
             adapter = get_adapter(prov)
@@ -434,7 +499,7 @@ def _detect_provider_single(
         except Exception:
             continue
 
-    if is_dbt and is_sqlmesh and not is_dataform and len(detected) == 2:
+    if is_dbt and is_sqlmesh and not is_dataform and not is_bruin and len(detected) == 2:
         model_prov = _detect_provider_from_models(project_root)
         if model_prov in ("dbt", "sqlmesh"):
             return model_prov
@@ -447,7 +512,7 @@ def _detect_provider_single(
         names = ", ".join(detected)
         raise TffProviderError(
             f"Multiple pipeline configuration files were detected in the project root {project_root} ({names}).",
-            hint="Please specify the provider explicitly using the --provider option (e.g. '--provider dbt', '--provider sqlmesh', or '--provider dataform').",
+            hint="Please specify the provider explicitly using the --provider option (e.g. '--provider dbt', '--provider sqlmesh', '--provider dataform', or '--provider bruin').",
             project_root=project_root,
         )
     if len(detected) == 1:
@@ -459,7 +524,7 @@ def _detect_provider_single(
         return model_prov
 
     raise TffProviderError(
-        f"Could not detect project type for {project_root} (neither dbt_project.yml, SQLMesh config, nor Dataform config was found).",
+        f"Could not detect project type for {project_root} (neither dbt_project.yml, SQLMesh config, Dataform config, nor Bruin config was found).",
         hint="Please run this command from your project root, or specify the provider explicitly using the --provider option.",
         project_root=project_root,
     )

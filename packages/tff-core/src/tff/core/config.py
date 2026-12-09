@@ -178,7 +178,7 @@ _STARTER_CONFIG_TEMPLATE: str = """# ===========================================
 # Documentation: https://github.com/tjirab/tff
 # =============================================================================
 
-# Pipeline engine provider (optional: auto, dbt, sqlmesh, dataform)
+# Pipeline engine provider (optional: auto, dbt, sqlmesh, dataform, bruin)
 # provider: dbt
 
 # Parallelism and caching options (optional)
@@ -1186,7 +1186,7 @@ class FitnessFunctionsConfig(BaseModel):
         if not isinstance(v, str):
             raise TffConfigError(
                 f"Expected string for provider, got {type(v).__name__}",
-                hint="Specify provider as a string, e.g. 'dbt', 'sqlmesh', 'dataform', or 'auto'.",
+                hint="Specify provider as a string, e.g. 'dbt', 'sqlmesh', 'dataform', 'bruin', or 'auto'.",
                 details={"field": "provider", "provided_type": type(v).__name__},
             )
         val = v.strip().lower()

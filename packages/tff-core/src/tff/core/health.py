@@ -774,7 +774,7 @@ def _domain_key(path: str | None) -> str:
     parts = Path(path).parts
     base_folder = None
     models_index = None
-    for base in ("models", "definitions"):
+    for base in ("models", "definitions", "assets"):
         if base in parts:
             base_folder = base
             models_index = parts.index(base)
@@ -787,7 +787,7 @@ def _domain_key(path: str | None) -> str:
     # Check whether the third component is a subdirectory (domain) or a model file
     if len(parts) > models_index + 2:
         third = parts[models_index + 2]
-        if not third.endswith((".sql", ".sqlx")):
+        if not third.lower().endswith((".sql", ".sqlx", ".py", ".r", ".yml", ".yaml")):
             return f"{base_folder}/{layer}/{third}"
     return f"{base_folder}/{layer}"
 
@@ -841,11 +841,11 @@ def calculate_domain_health(
     for r in roots_to_try:
         if not r.exists():
             continue
-        for base in ("models", "definitions"):
+        for base in ("models", "definitions", "assets"):
             base_dir = r / base
             if base_dir.is_dir():
                 for p in base_dir.rglob("*"):
-                    if p.is_file() and p.suffix in (".sql", ".sqlx"):
+                    if p.is_file() and p.suffix in (".sql", ".sqlx", ".py", ".r"):
                         rel = str(p.relative_to(r)).replace("\\", "/")
                         d_key = _domain_key(rel)
                         domain_models[d_key].add(rel)
@@ -933,7 +933,7 @@ def calculate_domain_health(
         breakdown_str = f"({', '.join(breakdown_parts)})" if breakdown_parts else ""
 
         clean_label = domain_label
-        for prefix in ("models/", "definitions/"):
+        for prefix in ("models/", "definitions/", "assets/"):
             if clean_label.startswith(prefix):
                 clean_label = clean_label[len(prefix) :]
 

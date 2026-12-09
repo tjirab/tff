@@ -1,0 +1,12 @@
+name: raw.users
+type: ingestr
+description: Raw users ingested from external CRM
+parameters:
+  source_connection: crm
+  source_table: users
+  destination: duckdb
+columns:
+  - name: user_id
+    type: integer
+  - name: email
+    type: varchar

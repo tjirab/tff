@@ -4,7 +4,7 @@
 
 # Fast, Zero-Warehouse-Cost Architectural Linter & DAG Governance
 
-**Enforce clean boundaries, layer integrity, and logic deduplication for dbt (plus SQLMesh and Dataform).**
+**Enforce clean boundaries, layer integrity, and logic deduplication for dbt (plus SQLMesh, Dataform, and Bruin).**
 
 [![PyPI version](https://img.shields.io/pypi/v/tff-core.svg?logo=pypi)](https://pypi.org/project/tff-core/)
 [![Downloads](https://img.shields.io/pypi/dm/tff-core.svg)](https://pypi.org/project/tff-core/)
@@ -97,6 +97,22 @@ Run `tff` (PyPI distribution: **`tff-core`**; CLI command: **`tff`**) inside any
     pip install "tff-core[dataform]"
 
     # Audit existing models for layer violations & duplicate CTEs
+    tff check
+
+    # Compute baseline architectural health score (0–100)
+    tff health
+    ```
+
+=== "Bruin (Additional Engine)"
+
+    ```bash
+    # Instant zero-install invocation:
+    uvx --from "tff-core[bruin]" tff check
+
+    # Or install adapter:
+    pip install "tff-core[bruin]"
+
+    # Audit existing assets for layer violations & duplicate CTEs
     tff check
 
     # Compute baseline architectural health score (0–100)

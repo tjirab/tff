@@ -112,6 +112,23 @@ def test_dataform_example_corpus_snapshot():
     assert len(findings) == 0
 
 
+def test_bruin_example_corpus_snapshot():
+    """Verify that minimal-bruin-project runs cleanly without false positives."""
+    project_path = _get_example_project("minimal-bruin-project")
+    provider = _detect_provider(project_path)
+    assert provider == "bruin"
+
+    adapter = get_adapter(provider)
+    config = FitnessFunctionsConfig()
+    findings, models_checked, _ = adapter.run_checks(
+        project_root=project_path,
+        config=config,
+    )
+
+    assert models_checked == 3
+    assert len(findings) == 0
+
+
 def test_health_score_calibration_stability():
     """Verify health score calculations produce calibrated results within bounds."""
     # Dataform project has 0 findings on 2 models -> calibrated 100.0 health score

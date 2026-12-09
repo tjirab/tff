@@ -11,7 +11,7 @@ from tff.core.rules.base import Rule, RuleViolation
 from tff.core.utils.paths import get_layer_from_path
 
 
-from tff.core.utils.jinja import clean_jinja_for_parsing
+from tff.core.utils.jinja import clean_bruin_for_parsing, clean_jinja_for_parsing
 
 
 class EnvironmentAgnosticReferences(Rule):
@@ -40,11 +40,12 @@ class EnvironmentAgnosticReferences(Rule):
                 parsed = model.expression
             else:
                 sql = model.get_sql(prefer_file=True)
-                if sql is None:
+                if not sql or not sql.strip():
                     return None
                 try:
-                    # Strip SQLMesh MODEL block if present
+                    # Strip SQLMesh MODEL block and Bruin @bruin block if present
                     sql = re.sub(r"^MODEL\s*\(.*?\)\s*;", "", sql, flags=re.DOTALL | re.IGNORECASE).strip()
+                    sql = clean_bruin_for_parsing(sql)
                     # Clean Jinja and SQLMesh macro templates
                     sql_clean = clean_jinja_for_parsing(sql, provider=model.provider)
                     parsed = sqlglot.parse_one(sql_clean, read=model.dialect)
