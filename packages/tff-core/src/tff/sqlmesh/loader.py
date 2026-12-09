@@ -20,6 +20,10 @@ from tff.core.exceptions import TffConfigError
 from tff.core.model import ColumnRepresentation, ModelRepresentation
 from tff.core.registry import CheckRegistry
 from tff.core.rules import ALL_RULES as CORE_RULES
+from tff.sqlmesh.static_parser import (
+    SQLMESH_PYTHON_DIRS as _SQLMESH_PYTHON_DIRS,  # noqa: F401
+    assert_sqlmesh_safe_mode as assert_sqlmesh_safe_mode,
+)
 
 
 def map_sqlmesh_model(model: SqlMeshModel) -> ModelRepresentation:
@@ -102,44 +106,7 @@ def wrap_core_rule(
 _wrap_core_rule_for_sqlmesh = wrap_core_rule
 
 
-_SQLMESH_PYTHON_DIRS: tuple[str, ...] = (
-    c.MACROS,
-    c.MODELS,
-    c.MATERIALIZATIONS,
-    c.SIGNALS,
-    c.LINTER,
-)
-
-
-def assert_sqlmesh_safe_mode(roots: t.Sequence[Path]) -> None:
-    """Block SQLMesh Python configs, models, macros, materializations, signals, and linters in safe mode."""
-    if not is_safe_mode():
-        return
-    for root in roots:
-        config_py = root / "config.py"
-        if config_py.is_file():
-            raise TffConfigError(
-                f"Executing SQLMesh Python configuration '{config_py}' is disabled in --safe-mode.",
-                path=config_py,
-                hint=(
-                    "Use declarative config.yaml/settings.yaml or re-run without "
-                    "--safe-mode (set safe-mode: 'false' in GitHub Actions) for trusted repositories."
-                ),
-            )
-        for subdir in _SQLMESH_PYTHON_DIRS:
-            sub_path = root / subdir
-            if not sub_path.is_dir():
-                continue
-            for py_file in sorted(sub_path.rglob("*.py")):
-                if py_file.is_file():
-                    raise TffConfigError(
-                        f"Loading Python file '{py_file}' in SQLMesh '{subdir}/' is disabled in --safe-mode.",
-                        path=py_file,
-                        hint=(
-                            f"Review local {subdir}/*.py files and re-run without --safe-mode "
-                            "(or set safe-mode: 'false' in GitHub Actions) for trusted repositories."
-                        ),
-                    )
+# Safe mode assertions are provided by tff.sqlmesh.static_parser for zero-dep support.
 
 
 class FitnessLoader(SqlMeshLoader):

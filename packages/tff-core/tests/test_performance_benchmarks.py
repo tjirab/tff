@@ -112,3 +112,34 @@ def test_dbt_check_sla_budget():
     assert len(findings) == 7
     # 4 models should take a fraction of a second
     assert elapsed < 3.0
+
+
+def test_scale_benchmark_generator_and_runner(tmp_path: Path):
+    """Verify synthetic scale benchmark generation and SLA execution."""
+    import json
+    import sys
+
+    scripts_dir = str(Path(__file__).resolve().parents[3] / "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+
+    from benchmark import generate_synthetic_dbt_project, run_scale_benchmark
+
+    synth_dir = tmp_path / "synth"
+    names = generate_synthetic_dbt_project(synth_dir, model_count=25)
+    assert len(names) == 25
+    assert (synth_dir / "dbt_project.yml").is_file()
+    manifest = json.loads((synth_dir / "target" / "manifest.json").read_text(encoding="utf-8"))
+    assert len(manifest["nodes"]) == 25
+
+    json_out = tmp_path / "scale.json"
+    exit_code = run_scale_benchmark(
+        model_count=25, max_seconds=30.0, incremental_count=3, json_out=json_out
+    )
+    assert exit_code == 0
+    metrics = json.loads(json_out.read_text(encoding="utf-8"))
+    assert metrics["models"] == 25
+    assert metrics["cold_seconds"] >= 0
+    assert metrics["warm_seconds"] >= 0
+    assert metrics["incremental_seconds"] >= 0
+    assert metrics["peak_rss_mb"] > 0
