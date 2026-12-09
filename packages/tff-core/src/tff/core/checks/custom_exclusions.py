@@ -190,9 +190,12 @@ class CustomExclusionsChecker:
 
         violations = []
         layer_order = self.config.layers.order
+        layer_prefixes = self.config.layers.prefixes
         marts_layer = self.config.rules.mart_naming.layer_name
 
-        model_layer, model_domain = resolve_layer_and_domain(model, layer_order, marts_layer)
+        model_layer, model_domain = resolve_layer_and_domain(
+            model, layer_order, marts_layer, prefixes=layer_prefixes
+        )
         if not model_layer:
             return []
 
@@ -202,7 +205,9 @@ class CustomExclusionsChecker:
                 if not dependency_model:
                     continue
 
-                dep_layer, dep_domain = resolve_layer_and_domain(dependency_model, layer_order, marts_layer)
+                dep_layer, dep_domain = resolve_layer_and_domain(
+                    dependency_model, layer_order, marts_layer, prefixes=layer_prefixes
+                )
                 if not dep_layer:
                     continue
 

@@ -1066,6 +1066,31 @@ def test_cli_init_force_overwrite(tmp_path: Path, capsys):
     assert "Overwrote fitness_functions.yaml" in captured.out
 
 
+@pytest.mark.parametrize(
+    ("extra_args", "setup_rel", "expected_snippet", "expected_layer"),
+    [
+        (["--preset", "medallion"], None, "(preset: medallion)", "bronze"),
+        (["--detect"], "models/bronze/raw_orders.sql", "(preset: medallion)", "bronze"),
+    ],
+)
+def test_cli_init_preset_and_detect(
+    tmp_path: Path,
+    capsys,
+    extra_args: list[str],
+    setup_rel: str | None,
+    expected_snippet: str,
+    expected_layer: str,
+) -> None:
+    if setup_rel:
+        p = tmp_path / setup_rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("SELECT 1", encoding="utf-8")
+    exit_code = main(["init", "--project", str(tmp_path), *extra_args])
+    assert exit_code == 0
+    assert expected_snippet in capsys.readouterr().out
+    assert expected_layer in (tmp_path / "fitness_functions.yaml").read_text(encoding="utf-8")
+
+
 def test_cli_init_unexpected_error(tmp_path: Path, capsys):
     with patch("tff.core.cli.init_fitness_config", side_effect=OSError("Disk full")):
         exit_code = main(["init", "--project", str(tmp_path)])

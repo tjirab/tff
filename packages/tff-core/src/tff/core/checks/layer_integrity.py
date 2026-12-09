@@ -27,6 +27,7 @@ def collect_layer_integrity_findings(
 ) -> list[LintFinding]:
     findings: list[LintFinding] = []
     layer_order = config.layers.order
+    layer_prefixes = config.layers.prefixes
     marts_layer = config.rules.mart_naming.layer_name
     severity = config.checks.layer_integrity.severity or "error"
 
@@ -34,7 +35,9 @@ def collect_layer_integrity_findings(
         if model.is_external or model.is_symbolic:
             continue
 
-        model_layer, model_marts_domain = resolve_layer_and_domain(model, layer_order, marts_layer)
+        model_layer, model_marts_domain = resolve_layer_and_domain(
+            model, layer_order, marts_layer, prefixes=layer_prefixes
+        )
         model_layer_index = _layer_index(model_layer, "EXTERNAL" if model.is_external else "STANDARD", layer_order)
 
         for dependency in model.depends_on:
@@ -43,7 +46,7 @@ def collect_layer_integrity_findings(
                 continue
 
             dependency_layer, dependency_marts_domain = resolve_layer_and_domain(
-                dependency_model, layer_order, marts_layer
+                dependency_model, layer_order, marts_layer, prefixes=layer_prefixes
             )
             dependency_layer_index = _layer_index(
                 dependency_layer,

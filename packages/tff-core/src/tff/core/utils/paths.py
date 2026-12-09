@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Sequence
 
-from tff.core.config import DEFAULT_LAYER_ORDER
+from tff.core.config import DEFAULT_LAYER_ORDER, DEFAULT_LAYER_PREFIXES
 
 
 def get_relative_path(
@@ -179,18 +179,59 @@ def model_path_relative(model) -> str | None:
         return str(path)
 
 
+def _infer_layer_from_prefix(
+    model: Any,
+    layer_order: list[str] | None,
+    prefixes: dict[str, str] | None,
+) -> str | None:
+    """Infer layer from model filename stem or name prefix if mapped layer is in layer_order."""
+    if not prefixes:
+        return None
+    candidates: list[str] = []
+    path = getattr(model, "path", getattr(model, "_path", None))
+    if path:
+        candidates.append(Path(path).stem.lower())
+    name = getattr(model, "name", None)
+    if name:
+        short = str(name).replace('"', "").rsplit(".", 1)[-1].lower()
+        if short not in candidates:
+            candidates.append(short)
+    for prefix, target_layer in sorted(
+        prefixes.items(), key=lambda kv: len(kv[0]), reverse=True
+    ):
+        norm_prefix = prefix.lower()
+        if any(c.startswith(norm_prefix) for c in candidates):
+            if layer_order is None or target_layer in layer_order:
+                return target_layer
+    return None
+
+
 def resolve_layer_and_domain(
-    model, layer_order: list[str] | None = None, marts_layer: str = "marts"
+    model,
+    layer_order: list[str] | None = None,
+    marts_layer: str = "marts",
+    prefixes: dict[str, str] | None = None,
 ) -> tuple[str | None, str | None]:
     if layer_order is None:
         layer_order = DEFAULT_LAYER_ORDER
+    active_prefixes = DEFAULT_LAYER_PREFIXES if prefixes is None else prefixes
 
     # 1. Try path first
     layer = None
     domain = None
+    inferred_folder_domain = None
     path = getattr(model, "path", getattr(model, "_path", None))
     if path:
         layer, domain = get_layer_and_domain(path, layer_order=layer_order)
+        try:
+            parts = Path(path).parts
+            base_idx = _find_base_index(parts)
+            if len(parts) > base_idx + 2 and (
+                not layer_order or parts[base_idx + 1] not in layer_order
+            ):
+                inferred_folder_domain = parts[base_idx + 1]
+        except ValueError:
+            pass
 
     # Check if the resolved layer is actually a valid layer in layer_order
     if not layer or (layer_order and layer not in layer_order):
@@ -210,7 +251,11 @@ def resolve_layer_and_domain(
                     layer = tag
                     break
 
-    # 3. Fall back to meta/tags for domain
+    # 3. Fall back to model naming prefixes (when target layer exists in layer_order)
+    if not layer:
+        layer = _infer_layer_from_prefix(model, layer_order, active_prefixes)
+
+    # 4. Fall back to meta/tags/folder for domain
     if not domain:
         if "domain" in meta:
             domain = str(meta["domain"])
@@ -219,5 +264,33 @@ def resolve_layer_and_domain(
                 if tag.startswith("domain:"):
                     domain = tag.split(":", 1)[1]
                     break
+        if not domain and layer and inferred_folder_domain:
+            domain = inferred_folder_domain
 
     return layer, domain
+
+
+def should_run_for_model(
+    rule_config: Any,
+    model: Any,
+    layers_config: Any = None,
+) -> bool:
+    """Evaluate skip_layers / only_layers against both path folders and inferred layers."""
+    if not getattr(rule_config, "enabled", True):
+        return False
+    layer_order = (
+        getattr(layers_config, "order", None) if layers_config is not None else None
+    )
+    prefixes = (
+        getattr(layers_config, "prefixes", None) if layers_config is not None else None
+    )
+    path = getattr(model, "path", getattr(model, "_path", None))
+    raw_path_layer = get_layer_from_path(path, layer_order=layer_order) if path else None
+    skip_layers = getattr(rule_config, "skip_layers", ()) or ()
+    if raw_path_layer and raw_path_layer in skip_layers:
+        return False
+    resolved_layer, _ = resolve_layer_and_domain(
+        model, layer_order=layer_order, prefixes=prefixes
+    )
+    effective_layer = resolved_layer if resolved_layer is not None else raw_path_layer
+    return bool(rule_config.should_run(effective_layer))

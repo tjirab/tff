@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, Sequence
 
@@ -22,12 +23,154 @@ Severity = Literal["error", "warning"]
 
 DEFAULT_LAYER_ORDER: list[str] = ["staging", "intermediate", "core", "marts"]
 
+DEFAULT_LAYER_PREFIXES: dict[str, str] = {
+    "stg_": "staging",
+    "int_": "intermediate",
+    "fct_": "marts",
+    "dim_": "marts",
+}
+
+
+@dataclass(frozen=True)
+class LayerPreset:
+    """Built-in architectural layer convention preset for `tff init`."""
+
+    name: str
+    order: tuple[str, ...]
+    skip_layers: tuple[str, ...]
+    mart_layer: str
+    prefixes: dict[str, str]
+    description: str
+
+
+LAYER_PRESETS: dict[str, LayerPreset] = {
+    "default": LayerPreset(
+        name="default",
+        order=("staging", "intermediate", "core", "marts"),
+        skip_layers=("sources",),
+        mart_layer="marts",
+        prefixes=dict(DEFAULT_LAYER_PREFIXES),
+        description="Standard 4-tier warehouse convention (staging -> intermediate -> core -> marts)",
+    ),
+    "dbt-standard": LayerPreset(
+        name="dbt-standard",
+        order=("staging", "intermediate", "marts"),
+        skip_layers=("sources",),
+        mart_layer="marts",
+        prefixes=dict(DEFAULT_LAYER_PREFIXES),
+        description="Official dbt Labs 3-tier layout (staging -> intermediate -> marts)",
+    ),
+    "medallion": LayerPreset(
+        name="medallion",
+        order=("bronze", "silver", "gold"),
+        skip_layers=("bronze",),
+        mart_layer="gold",
+        prefixes={
+            "brz_": "bronze",
+            "bronze_": "bronze",
+            "slv_": "silver",
+            "silver_": "silver",
+            "gld_": "gold",
+            "gold_": "gold",
+        },
+        description="Lakehouse medallion architecture (bronze -> silver -> gold)",
+    ),
+    "kimball": LayerPreset(
+        name="kimball",
+        order=("staging", "core", "marts"),
+        skip_layers=("sources",),
+        mart_layer="marts",
+        prefixes={
+            "stg_": "staging",
+            "fct_": "marts",
+            "dim_": "marts",
+        },
+        description="Kimball dimensional modeling layout (staging -> core -> marts)",
+    ),
+    "domain-driven": LayerPreset(
+        name="domain-driven",
+        order=("raw", "base", "domain", "reporting"),
+        skip_layers=("raw",),
+        mart_layer="reporting",
+        prefixes={
+            "raw_": "raw",
+            "base_": "base",
+            "dom_": "domain",
+            "rpt_": "reporting",
+        },
+        description="Domain-oriented warehouse layout (raw -> base -> domain -> reporting)",
+    ),
+}
+
+
+def render_starter_config(preset: str = "default") -> str:
+    """Render an annotated fitness_functions.yaml template for the requested preset."""
+    if preset not in LAYER_PRESETS:
+        valid = ", ".join(LAYER_PRESETS.keys())
+        raise TffConfigError(
+            f"Unknown layer preset '{preset}'.",
+            hint=f"Choose one of: {valid}",
+            details={"preset": preset, "valid_presets": list(LAYER_PRESETS.keys())},
+        )
+    spec = LAYER_PRESETS[preset]
+    order_lines = "\n".join(f"    - {layer}" for layer in spec.order)
+    skip_layers_str = f"[{', '.join(spec.skip_layers)}]"
+    prefixes_block = ""
+    if spec.prefixes != DEFAULT_LAYER_PREFIXES:
+        prefix_lines = "\n".join(f'    "{k}": {v}' for k, v in spec.prefixes.items())
+        prefixes_block = f"\n  prefixes:\n{prefix_lines}"
+
+    return _STARTER_CONFIG_TEMPLATE.format(
+        order_lines=order_lines,
+        prefixes_block=prefixes_block,
+        skip_layers=skip_layers_str,
+        mart_layer=spec.mart_layer,
+    )
+
+
+def detect_layer_preset(project_root: Path) -> str:
+    """Inspect model folders and filenames to suggest the closest built-in layer preset."""
+    dir_names: set[str] = set()
+    stems: list[str] = []
+    for base_name in ("models", "definitions"):
+        base_dir = project_root / base_name
+        if not base_dir.is_dir():
+            continue
+        for p in base_dir.rglob("*"):
+            if p.is_dir():
+                dir_names.add(p.name.lower())
+            elif p.is_file() and p.suffix.lower() in (".sql", ".sqlx"):
+                stems.append(p.stem.lower())
+
+    if dir_names & {"bronze", "silver", "gold"} or any(
+        s.startswith(("brz_", "bronze_", "slv_", "silver_", "gld_", "gold_")) for s in stems
+    ):
+        return "medallion"
+    if dir_names & {"base", "domain", "reporting"} or (
+        "raw" in dir_names and not (dir_names & {"staging", "intermediate", "marts"})
+    ):
+        return "domain-driven"
+    if "core" in dir_names and "intermediate" not in dir_names and (
+        "staging" in dir_names or "marts" in dir_names
+    ):
+        return "kimball"
+    if (
+        ("staging" in dir_names or "intermediate" in dir_names or "marts" in dir_names)
+        and "core" not in dir_names
+    ) or (
+        not (dir_names & {"core", "bronze", "silver", "gold"})
+        and any(s.startswith(("stg_", "int_", "fct_", "dim_")) for s in stems)
+    ):
+        return "dbt-standard"
+    return "default"
+
+
 MISSING_CONFIG_NOTICE: str = (
     "Notice: No fitness_functions.yaml found. Running with default layer conventions (staging -> intermediate -> core -> marts).\n"
     "Run 'tff init' to generate a project configuration file."
 )
 
-STARTER_CONFIG_YAML: str = """# =============================================================================
+_STARTER_CONFIG_TEMPLATE: str = """# =============================================================================
 # Transformation Fitness Functions (tff) Configuration
 # Documentation: https://github.com/tjirab/tff
 # =============================================================================
@@ -44,10 +187,7 @@ STARTER_CONFIG_YAML: str = """# ================================================
 # Models in an upstream layer cannot depend on models in a downstream layer.
 layers:
   order:
-    - staging
-    - intermediate
-    - core
-    - marts
+{order_lines}{prefixes_block}
 
 # Project-level architectural and DAG checks
 # Every check supports `severity: error` or `severity: warning` (optional).
@@ -107,27 +247,27 @@ rules:
   # Prohibit 'SELECT *' to avoid silent breakage from upstream schema drift
   ban_select_star:
     enabled: true
-    skip_layers: [sources]
+    skip_layers: {skip_layers}
 
   # Prohibit inline subqueries; enforce CTEs or upstream models
   no_subqueries:
     enabled: false
-    skip_layers: [sources]
+    skip_layers: {skip_layers}
 
   # Require explicit column names instead of positional references in GROUP BY
   no_positional_group_by:
     enabled: true
-    skip_layers: [sources]
+    skip_layers: {skip_layers}
 
   # Require explicit column names instead of positional references in ORDER BY
   no_positional_order_by:
     enabled: true
-    skip_layers: [sources]
+    skip_layers: {skip_layers}
 
   # Require explicit column names instead of positional references (e.g. GROUP BY 1, 2)
   no_positional_group_by_or_order_by:
     enabled: true
-    skip_layers: [sources]
+    skip_layers: {skip_layers}
 
   # Prevent hardcoded environment prefixes/databases (e.g. prod, dev, uat)
   environment_agnostic_references:
@@ -164,13 +304,13 @@ rules:
   # Mart model naming convention (e.g. prefix with subdirectory)
   mart_naming:
     enabled: true
-    layer_name: marts
+    layer_name: {mart_layer}
     rule: prefix_with_subdirectory
 
   # Enforce standardized column naming conventions and replacements
   column_names:
     enabled: true
-    replacements: {}
+    replacements: {{}}
 
   # Enforce expected data types for columns matching specific naming patterns
   column_types:
@@ -180,7 +320,7 @@ rules:
   # Require standardized classification macros for specific columns
   classification_macros:
     enabled: true
-    skip_layers: [sources]
+    skip_layers: {skip_layers}
 
 # External plugins and custom rules (paths to Python files or installed packages)
 # plugins:
@@ -200,10 +340,15 @@ rules:
 #     project_warning: 50.0
 """
 
+STARTER_CONFIG_YAML: str = render_starter_config("default")
+
 
 class LayersConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
     order: list[str] = Field(default_factory=lambda: list(DEFAULT_LAYER_ORDER))
+    prefixes: dict[str, str] = Field(
+        default_factory=lambda: dict(DEFAULT_LAYER_PREFIXES)
+    )
 
 
 class CheckEnabled(BaseModel):
@@ -1189,15 +1334,17 @@ def init_fitness_config(
     project_root: Path,
     filename: str = "fitness_functions.yaml",
     force: bool = False,
+    preset: str = "default",
 ) -> Path:
     """Scaffold an annotated starter fitness_functions.yaml configuration file."""
+    content = render_starter_config(preset)
     target = project_root / filename
     if target.exists() and not force:
         raise FileExistsError(
             f"'{target.name}' already exists in {project_root}. Use --force to overwrite."
         )
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(STARTER_CONFIG_YAML, encoding="utf-8")
+    target.write_text(content, encoding="utf-8")
     return target
 
 

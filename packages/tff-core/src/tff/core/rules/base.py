@@ -75,3 +75,11 @@ class Rule:
                 return v
         return None
 
+    def should_run_on_model(
+        self, rule_config: t.Any, model: ModelRepresentation
+    ) -> bool:
+        """Evaluate whether rule_config applies to model considering path and prefix layers."""
+        from tff.core.utils.paths import should_run_for_model
+
+        return should_run_for_model(rule_config, model, self.config.layers)
+
