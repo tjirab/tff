@@ -403,13 +403,13 @@ class MaterializationDepthCheckConfig(LayerFilterConfig):
 
 
 class DuplicateCtesCheckConfig(LayerFilterConfig):
-    severity: Severity = "warning"
+    severity: Severity | None = "warning"
     min_ast_nodes: int = 12
     ignore_macros: bool = True
 
 
 class ConnascenceOfValueCheckConfig(LayerFilterConfig):
-    severity: Severity = "warning"
+    severity: Severity | None = "warning"
     min_occurrences: int = 2
     min_length: int = Field(default=0, ge=0)
     min_string_length: int | None = Field(default=None, ge=0)
@@ -426,7 +426,7 @@ class ConnascenceOfValueCheckConfig(LayerFilterConfig):
 
 
 class JoinTypeParityCheckConfig(LayerFilterConfig):
-    severity: Severity = "error"
+    severity: Severity | None = "error"
     equivalent_types: dict[str, list[str]] = Field(
         default_factory=lambda: {
             "text": ["text", "varchar", "string", "char", "nvarchar", "bpchar", "nchar"],

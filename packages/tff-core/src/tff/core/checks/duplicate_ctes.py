@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def is_complex_cte(cte_query: exp.Expression, min_nodes: int) -> bool:
+def is_complex_cte(cte_query: exp.Expr, min_nodes: int) -> bool:
     """Determine if a CTE query meets structural complexity heuristics in a single AST pass."""
     node_count = 0
     has_complex_structure = False
@@ -84,7 +84,7 @@ def _extract_paren_content(sql: str, open_paren_idx: int) -> str | None:
 
 def is_cte_produced_by_macro(
     cte_name: str,
-    cte_query: exp.Expression,
+    cte_query: exp.Expr,
     raw_sql: str | None,
     dialect: str,
     min_ast_nodes: int,
@@ -169,15 +169,16 @@ def extract_model_cte_fingerprints(
     raw_sql = task[5] if len(task) > 5 else None
     ignore_macros = task[6] if len(task) > 6 else True
 
-    parsed: exp.Expression | None = None
-    if isinstance(ast_or_sql, exp.Expression):
-        parsed = ast_or_sql
-    elif isinstance(ast_or_sql, str) and ast_or_sql.strip():
-        from tff.core.ast_cache import parse_sql_with_cache
-        from tff.core.parallel import _clean_sql_for_model
+    parsed: exp.Expr | None = None
+    if isinstance(ast_or_sql, str):
+        if ast_or_sql.strip():
+            from tff.core.ast_cache import parse_sql_with_cache
+            from tff.core.parallel import _clean_sql_for_model
 
-        cleaned = _clean_sql_for_model(ast_or_sql)
-        parsed = parse_sql_with_cache(cleaned, dialect=dialect)
+            cleaned = _clean_sql_for_model(ast_or_sql)
+            parsed = parse_sql_with_cache(cleaned, dialect=dialect)
+    elif ast_or_sql is not None:
+        parsed = ast_or_sql
 
     if parsed is None:
         return []
@@ -229,7 +230,7 @@ def collect_duplicate_cte_findings(
     ignore_macros = getattr(rule_config, "ignore_macros", True)
 
     # Prepare fingerprint extraction tasks for eligible models
-    tasks: list[tuple[str, str, str, exp.Expression | str | None, int, str | None, bool]] = []
+    tasks: list[tuple[str, str, str, exp.Expr | str | None, int, str | None, bool]] = []
     for model in models.values():
         if model.is_external or model.is_symbolic:
             continue
@@ -238,7 +239,7 @@ def collect_duplicate_cte_findings(
         if not rule_config.should_run(layer):
             continue
 
-        raw_or_parsed: exp.Expression | str | None = (
+        raw_or_parsed: exp.Expr | str | None = (
             model.expression if model.expression is not None else model.get_sql()
         )
         raw_sql: str | None = model.get_raw_sql() if ignore_macros else None

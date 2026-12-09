@@ -18,7 +18,7 @@ _DUMMY_PLACEHOLDERS = frozenset(
 def extract_final_select_columns(
     sql: str,
     dialect: str | None = None,
-    ast: exp.Expression | None = None,
+    ast: exp.Expr | None = None,
 ) -> list[str]:
     """Extract column names/aliases from the final SELECT statement."""
     parsed_ast = ast

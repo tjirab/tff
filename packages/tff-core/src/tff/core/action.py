@@ -49,13 +49,14 @@ def resolve_comment_tag(
             return clean
 
     if project_root is not None:
-        if isinstance(project_root, (list, tuple)):
-            if not project_root:
+        if not isinstance(project_root, (str, Path)):
+            roots = list(project_root)
+            if not roots:
                 return None
-            if len(project_root) == 1:
-                project_root = project_root[0]
+            if len(roots) == 1:
+                project_root = roots[0]
             else:
-                sub_tags = [resolve_comment_tag(None, p) for p in project_root]
+                sub_tags = [resolve_comment_tag(None, p) for p in roots]
                 valid_tags = [t for t in sub_tags if t]
                 return "-".join(valid_tags) if valid_tags else None
 

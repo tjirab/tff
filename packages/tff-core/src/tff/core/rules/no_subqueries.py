@@ -9,7 +9,7 @@ from tff.core.rules.base import Rule, RuleViolation
 from tff.core.utils.paths import get_layer_from_path
 
 
-def find_subqueries(expression: exp.Expression) -> list[exp.Expression]:
+def find_subqueries(expression: exp.Expr) -> list[exp.Expr]:
     """Find all inline subqueries within an expression tree.
 
     Identifies:
@@ -24,7 +24,7 @@ def find_subqueries(expression: exp.Expression) -> list[exp.Expression]:
     - Top-level or CTE-level set operation branches: (SELECT 1) UNION (SELECT 2)
     - Top-level parenthesized queries: (SELECT 1)
     """
-    subqueries: list[exp.Expression] = []
+    subqueries: list[exp.Expr] = []
 
     # 1. exp.Exists is always an existential subquery
     for exists in expression.find_all(exp.Exists):
@@ -41,7 +41,7 @@ def find_subqueries(expression: exp.Expression) -> list[exp.Expression]:
             continue
         # If sq is an arm of a top-level or CTE-level SetOp: e.g. (SELECT 1) UNION (SELECT 2)
         if isinstance(parent, (exp.Union, exp.Intersect, exp.Except)):
-            curr: exp.Expression = parent
+            curr: exp.Expr = parent
             while curr.parent and isinstance(curr.parent, (exp.Union, exp.Intersect, exp.Except)):
                 curr = curr.parent
             if curr.parent is None or isinstance(curr.parent, (exp.CTE, exp.With)):

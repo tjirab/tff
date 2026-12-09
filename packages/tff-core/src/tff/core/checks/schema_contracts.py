@@ -222,9 +222,13 @@ def collect_schema_contract_findings(
     models: dict[str, ModelRepresentation] | FitnessFunctionsConfig | None = None,
     config: FitnessFunctionsConfig | None = None,
 ) -> list[LintFinding]:
-    if isinstance(models, FitnessFunctionsConfig) and config is None:
-        config = models
-        models = None
+    resolved_models: dict[str, ModelRepresentation] | None
+    if isinstance(models, FitnessFunctionsConfig):
+        if config is None:
+            config = models
+        resolved_models = None
+    else:
+        resolved_models = models
 
     if config is None:
         config = FitnessFunctionsConfig()
@@ -241,5 +245,5 @@ def collect_schema_contract_findings(
             severity=severity,
             message=error,
         )
-        for error in _schema_contract_errors(project_root, contract_config, models=models)
+        for error in _schema_contract_errors(project_root, contract_config, models=resolved_models)
     ]

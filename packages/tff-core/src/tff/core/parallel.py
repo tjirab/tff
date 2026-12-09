@@ -73,7 +73,7 @@ def _clean_sql_for_model(sql: str, provider: str | None = None) -> str:
 
 def _worker_parse_model_sql(
     task: tuple[str, str, str, str | None, bool],
-) -> tuple[str, exp.Expression | None]:
+) -> tuple[str, exp.Expr | None]:
     """Top-level worker function for parsing a model SQL query into an AST."""
     model_name, cleaned_sql, dialect, cache_dir_str, cache_enabled = task
     cache_dir = Path(cache_dir_str) if cache_dir_str else None

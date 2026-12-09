@@ -102,7 +102,7 @@ def strip_model_block(sql: str) -> str:
     return MODEL_BLOCK_PATTERN.sub("", sql).strip()
 
 
-def _extract_node_line_col(node: exp.Expression) -> tuple[int | None, int | None]:
+def _extract_node_line_col(node: exp.Expr) -> tuple[int | None, int | None]:
     """Find the earliest line and column coordinates from an AST node or its leaf tokens."""
     meta = getattr(node, "meta", None)
     if isinstance(meta, dict) and "line" in meta:
@@ -120,7 +120,7 @@ def _extract_node_line_col(node: exp.Expression) -> tuple[int | None, int | None
     return None, None
 
 
-def _get_comparison_column(cond: exp.Expression | None) -> str | None:
+def _get_comparison_column(cond: exp.Expr | None) -> str | None:
     """Extract lowercased column identifier if condition is a simple equality check."""
     if not isinstance(cond, exp.EQ):
         return None
@@ -156,7 +156,7 @@ def is_simple_case(case: exp.Case) -> bool:
     return True
 
 
-def count_decision_points(expression: exp.Expression) -> int:
+def count_decision_points(expression: exp.Expr) -> int:
     count = 0
     for node in expression.walk():
         if isinstance(node, exp.Case):
@@ -173,7 +173,7 @@ def count_decision_points(expression: exp.Expression) -> int:
     return count
 
 
-def _count_boolean_branches(expression: exp.Expression | None) -> int:
+def _count_boolean_branches(expression: exp.Expr | None) -> int:
     if expression is None:
         return 0
     count = 0
@@ -183,15 +183,15 @@ def _count_boolean_branches(expression: exp.Expression | None) -> int:
     return count
 
 
-def count_ctes(expression: exp.Expression) -> int:
+def count_ctes(expression: exp.Expr) -> int:
     return sum(1 for node in expression.walk() if isinstance(node, exp.CTE))
 
 
-def count_joins(expression: exp.Expression) -> int:
+def count_joins(expression: exp.Expr) -> int:
     return sum(1 for node in expression.walk() if isinstance(node, exp.Join))
 
 
-def has_nested_subquery_in_final_select(expression: exp.Expression) -> bool:
+def has_nested_subquery_in_final_select(expression: exp.Expr) -> bool:
     final_select = expression
     if isinstance(expression, exp.With):
         final_select = expression.this
@@ -218,7 +218,7 @@ def has_nested_subquery_in_final_select(expression: exp.Expression) -> bool:
     return False
 
 
-def _collect_ast_metrics(expression: exp.Expression) -> tuple[int, int, int]:
+def _collect_ast_metrics(expression: exp.Expr) -> tuple[int, int, int]:
     """Collect decision points, CTE counts, and Join counts in a single AST traversal."""
     decision_points = 0
     cte_count = 0
@@ -245,7 +245,7 @@ def _collect_ast_metrics(expression: exp.Expression) -> tuple[int, int, int]:
 def analyze_sql(
     sql: str,
     dialect: str,
-    parsed: exp.Expression | None = None,
+    parsed: exp.Expr | None = None,
 ) -> dict[str, int | bool]:
     stripped = strip_model_block(sql)
     line_count = len([line for line in stripped.splitlines() if line.strip()])
@@ -260,16 +260,18 @@ def analyze_sql(
         if not stripped:
             return metrics
         try:
-            parsed = parse_one(stripped, read=dialect)
+            parsed_expr = parse_one(stripped, read=dialect)
         except Exception:
             return metrics
+    else:
+        parsed_expr = parsed
 
-    d_points, c_count, j_count = _collect_ast_metrics(parsed)
+    d_points, c_count, j_count = _collect_ast_metrics(parsed_expr)
     metrics["decision_points"] = d_points
     metrics["cte_count"] = c_count
     metrics["join_count"] = j_count
     metrics["nested_subquery_in_final_select"] = has_nested_subquery_in_final_select(
-        parsed
+        parsed_expr
     )
     return metrics
 
@@ -304,7 +306,7 @@ def inspect_sql_complexity(
     model_name: str = "",
     path: str | None = None,
     thresholds: dict[str, list[int]] | None = None,
-    parsed: exp.Expression | None = None,
+    parsed: exp.Expr | None = None,
 ) -> ComplexityInspection:
     """Analyze and inspect detailed SQL complexity metrics and decision points.
 

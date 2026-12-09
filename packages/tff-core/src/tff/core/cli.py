@@ -10,7 +10,7 @@ import logging
 import os
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Sequence
+from typing import TYPE_CHECKING, Any, NoReturn, Sequence
 
 from pydantic import ValidationError
 from rich.console import Console
@@ -298,7 +298,7 @@ def _get_package_version(
     try:
         if target_site_packages:
             pkg_norm = pkg.lower().replace("_", "-")
-            dists = metadata.distributions(path=target_site_packages)
+            dists = metadata.distributions(path=list(target_site_packages))
             for dist in dists:
                 name = dist.metadata.get("Name")
                 if name and name.lower().replace("_", "-") == pkg_norm:
@@ -350,7 +350,7 @@ class TffArgumentParser(argparse.ArgumentParser):
         "lint", "check", "health", "info", "help", "stats", "docs", "init", "action", "explain", "rules",
     )
 
-    def error(self, message: str) -> None:
+    def error(self, message: str) -> NoReturn:
         self.print_usage(sys.stderr)
         sys.stderr.write(f"{self.prog}: error: {message}\n")
 
@@ -1033,7 +1033,7 @@ def _main_impl(argv: list[str] | None = None) -> int:
 
     TffArgumentParser._current_argv = args_list
 
-    debug_parent = argparse.ArgumentParser(add_help=False)
+    debug_parent = TffArgumentParser(add_help=False)
     debug_parent.add_argument(
         "--debug",
         action="store_true",
@@ -1041,7 +1041,7 @@ def _main_impl(argv: list[str] | None = None) -> int:
         help="Enable verbose debug logging output",
     )
 
-    safe_mode_parent = argparse.ArgumentParser(add_help=False)
+    safe_mode_parent = TffArgumentParser(add_help=False)
     safe_mode_parent.add_argument(
         "--safe-mode",
         "--no-plugins",
@@ -2467,7 +2467,7 @@ def _main_impl(argv: list[str] | None = None) -> int:
         import time
 
         start_time = time.perf_counter()
-        if is_git_scoped and len(scoped_models) == 0:  # type: ignore[arg-type]
+        if is_git_scoped and scoped_models is not None and len(scoped_models) == 0:
             findings = []
             models_checked = 0
             executed_checks = checks or []

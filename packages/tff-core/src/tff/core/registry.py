@@ -210,8 +210,8 @@ class CheckDefinition:
                             if not isinstance(val, dict)
                             else val.get("severity")
                         )
-                        if sev and str(sev).lower() in ("error", "warning"):
-                            return str(sev).lower()  # type: ignore[return-value]
+                        if sev and (norm_sev := str(sev).lower()) in ("error", "warning"):
+                            return "error" if norm_sev == "error" else "warning"
 
         rules_cfg = getattr(config, "rules", None)
         meta_cfg = getattr(rules_cfg, "metadata", None) if rules_cfg is not None else None
