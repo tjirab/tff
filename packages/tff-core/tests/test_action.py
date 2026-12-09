@@ -2591,3 +2591,25 @@ def test_action_yml_safe_mode_flag_wiring(
     )
     assert expected_flag in proc.stdout.splitlines()
 
+
+def test_github_actions_pinned_to_commit_sha() -> None:
+    import re
+
+    sha_ref = re.compile(r"^[^@]+@[0-9a-f]{40}$")
+    files = [
+        _REPO_ROOT / "action.yml",
+        _REPO_ROOT / ".github" / "actions" / "tff" / "action.yml",
+        *sorted((_REPO_ROOT / ".github" / "workflows").glob("*.yml")),
+    ]
+    for yml_path in files:
+        data = yaml.safe_load(yml_path.read_text(encoding="utf-8"))
+        steps = (
+            data["runs"]["steps"]
+            if "runs" in data
+            else [s for job in data.get("jobs", {}).values() for s in job.get("steps", [])]
+        )
+        for step in steps:
+            uses = step.get("uses")
+            if uses and not uses.startswith("./"):
+                assert sha_ref.match(uses), f"{yml_path.name}: '{uses}' must be pinned to a 40-char commit SHA"
+
