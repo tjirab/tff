@@ -4,7 +4,7 @@
 
 # Fast, Zero-Warehouse-Cost Architectural Linter & DAG Governance
 
-**Enforce clean boundaries, layer integrity, and logic deduplication for dbt, SQLMesh, and Dataform.**
+**Enforce clean boundaries, layer integrity, and logic deduplication for dbt (plus SQLMesh and Dataform).**
 
 [![PyPI version](https://img.shields.io/pypi/v/tff-core.svg?logo=pypi)](https://pypi.org/project/tff-core/)
 [![Downloads](https://img.shields.io/pypi/dm/tff-core.svg)](https://pypi.org/project/tff-core/)
@@ -53,15 +53,15 @@ FAIL — 4 errors block merge. Run `tff --fix` for auto-correctable rules.
 
 ## Evaluation (Zero Configuration)
 
-Run `tff` inside any existing transformation repository without creating any configuration file. `tff` immediately infers default architectural conventions (`staging` → `intermediate` → `core` → `marts`):
+Run `tff` (PyPI distribution: **`tff-core`**; CLI command: **`tff`**) inside any transformation repository without creating a configuration file. `tff-core[dbt]` parses compiled `target/manifest.json` artifacts directly with `sqlglot`—requiring **zero `dbt-core` runtime dependencies** and **zero warehouse credentials**:
 
-=== "dbt"
+=== "dbt (Primary)"
 
     ```bash
-    # Instant zero-install invocation:
+    # Instant zero-install invocation (package: tff-core, CLI: tff):
     uvx --from "tff-core[dbt]" tff check
 
-    # Or install adapter:
+    # Or install permanently:
     pip install "tff-core[dbt]"
 
     # Audit existing models for layer violations & duplicate CTEs
@@ -71,7 +71,7 @@ Run `tff` inside any existing transformation repository without creating any con
     tff health
     ```
 
-=== "SQLMesh"
+=== "SQLMesh (Additional Engine)"
 
     ```bash
     # Instant zero-install invocation:
@@ -87,7 +87,7 @@ Run `tff` inside any existing transformation repository without creating any con
     tff health
     ```
 
-=== "Dataform"
+=== "Dataform (Additional Engine)"
 
     ```bash
     # Instant zero-install invocation:

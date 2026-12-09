@@ -1,18 +1,21 @@
 # Using tff with dbt
 
-tff integrates with [dbt](https://www.getdbt.com) using the `tff-core` package with the `dbt` extra. Rather than running at query time, it inspects your compiled dbt project manifest to run linter rules and architectural validation.
+tff integrates with [dbt](https://www.getdbt.com) via the **`tff-core`** PyPI package (CLI command: `tff`). When `target/manifest.json` exists, `tff-core[dbt]` analyzes your compiled dbt project using `sqlglot` alone—with **zero `dbt-core` runtime dependencies** and **zero warehouse connections**.
 
 ---
 
 ## Installation
 
-Install the dbt adapter extra:
+Install `tff-core` for dbt (or run directly via `uvx`):
 
 ```bash
-# With uv:
+# Zero-install execution:
+uvx --from "tff-core[dbt]" tff check
+
+# Or add to your project:
 uv add "tff-core[dbt]"
 
-# Or pip:
+# Or install with pip:
 pip install "tff-core[dbt]"
 ```
 
