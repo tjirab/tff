@@ -95,6 +95,7 @@ uvx --from "tff-core[dataform]" tff check   # or: pip install "tff-core[dataform
 | **CI/CD Pipeline Governance** | Official GitHub Action (`tjirab/tff@v1`) diffs PR changes against base branches, gates merges, and generates inline annotations. |
 | **Automated Remediation** | Safely synchronizes model name declarations to file stems via `tff lint --fix`. |
 | **Multi-Engine Support** | Native semantic analysis across dbt, SQLMesh, and Google Cloud Dataform projects without warehouse connection overhead. |
+| **IDE & LSP Diagnostics** | Built-in `tff lsp --stdio` server and [VS Code extension](editors/vscode/README.md) surface findings inline while editing SQL models. |
 
 ---
 

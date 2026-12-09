@@ -5,6 +5,11 @@
   "version": "0.1.0",
   "publisher": "tjirab",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/tjirab/tff.git",
+    "directory": "editors/vscode"
+  },
   "engines": {
     "vscode": "^1.85.0"
   },
