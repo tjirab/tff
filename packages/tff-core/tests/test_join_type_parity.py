@@ -109,7 +109,7 @@ def test_join_type_parity_mismatch() -> None:
     assert "o.user_id" in finding.message
     assert "(int)" in finding.message
     assert "(varchar)" in finding.message
-    assert "Connascence of Type (CoT)" in finding.message
+    assert "Implicit type coercion prevents partition pruning" in finding.message
 
 
 def test_join_type_parity_default_equivalent_types() -> None:

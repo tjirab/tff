@@ -154,7 +154,7 @@ def test_render_health_report_smoke() -> None:
     assert "PROJECT FITNESS SCORE" in output
     assert "OVERALL HEALTH" in output
     assert "DIMENSION" in output
-    assert "Connascence of Name" in output
+    assert "Naming & Schema Coupling" in output
     assert "DOMAIN BREAKDOWN" in output
     assert "STATUS" in output
     assert "ACTION" in output

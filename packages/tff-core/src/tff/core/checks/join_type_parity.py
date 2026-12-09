@@ -407,8 +407,7 @@ def _check_join_node(
                 message = (
                     f"Join condition '{condition_str}' compares '{eq.this.sql()}' ({left_type}) "
                     f"with '{eq.expression.sql()}' ({right_type}) of mismatching data types. "
-                    "This introduces Connascence of Type (CoT) and may cause implicit casting overhead, "
-                    "index scan degradation, or execution errors."
+                    "Implicit type coercion prevents partition pruning and index scans, and may cause runtime failures."
                 )
                 findings.append(
                     LintFinding(
@@ -461,8 +460,7 @@ def _check_join_node(
                     message = (
                         f"Join USING ({col_name}) compares '{left_repr}.{col_name}' ({left_type}) "
                         f"with '{right_repr}.{col_name}' ({right_type}) of mismatching data types. "
-                        "This introduces Connascence of Type (CoT) and may cause implicit casting overhead, "
-                        "index scan degradation, or execution errors."
+                        "Implicit type coercion prevents partition pruning and index scans, and may cause runtime failures."
                     )
                     findings.append(
                         LintFinding(

@@ -210,7 +210,7 @@ def collect_connascence_of_value_findings(
 
                 display_val = format_literal_display(occ["val"])
                 message = (
-                    f"Literal '{display_val}' is duplicated in {others_str} (CoV). "
+                    f"Literal '{display_val}' is duplicated in {others_str}, risking silent drift when business values change. "
                     f"Centralize via macro, seed, or upstream model. See {COV_DOCS_URL}"
                 )
 

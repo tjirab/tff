@@ -313,12 +313,12 @@ def calculate_health_scores(
 DIMENSION_DISPLAY_NAMES: dict[str, str] = {
     "Dynamic Coupling & DAG Structure": "Architecture & DAG",
     "Quality & Metadata (Non-Connascence)": "Contract & Metadata",
-    "Connascence of Algorithm (CoA)": "Connascence of Algorithm",
-    "Connascence of Position (CoP)": "Connascence of Position",
-    "Connascence of Value (CoV)": "Connascence of Value",
-    "Connascence of Name (CoN)": "Connascence of Name",
-    "Connascence of Type (CoT)": "Connascence of Type",
-    "Connascence of Meaning (CoM)": "Connascence of Meaning",
+    "Connascence of Algorithm (CoA)": "Duplicated Logic (CTEs)",
+    "Connascence of Position (CoP)": "Positional SQL Coupling",
+    "Connascence of Value (CoV)": "Hardcoded Magic Values",
+    "Connascence of Name (CoN)": "Naming & Schema Coupling",
+    "Connascence of Type (CoT)": "Type Safety (Joins & Schemas)",
+    "Connascence of Meaning (CoM)": "Classification & Meaning",
 }
 
 SHORT_CHECK_LABELS: dict[str, str] = {

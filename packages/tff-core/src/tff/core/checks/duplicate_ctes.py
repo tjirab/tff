@@ -312,7 +312,7 @@ def collect_duplicate_cte_findings(
 
                 message = (
                     f"CTE '{occ['cte_name']}' has duplicate transformation logic with {others_str}. "
-                    "This indicates Connascence of Algorithm (CoA) and should be refactored into a shared upstream model or macro."
+                    "Refactor into a shared upstream model or macro to prevent divergent fixes and redundant compute."
                 )
 
                 findings.append(
