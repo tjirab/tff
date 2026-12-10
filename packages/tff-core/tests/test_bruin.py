@@ -250,6 +250,9 @@ def test_paths_and_health_with_assets_dir() -> None:
         ("multi_pipeline_subdirs", "bruin"),
         ("assets_header_only", "bruin"),
         ("assets_yml_only", "bruin"),
+        ("assets_yaml_only", "bruin"),
+        ("assets_py_header", "bruin"),
+        ("assets_r_header", "bruin"),
     ],
 )
 def test_detect_provider_bruin(tmp_path: Path, setup_kind: str, expected: str) -> None:
@@ -272,6 +275,21 @@ def test_detect_provider_bruin(tmp_path: Path, setup_kind: str, expected: str) -
         _write_file(
             tmp_path / "assets" / "sources" / "raw.asset.yml",
             "name: raw.users\ntype: ingestr\n",
+        )
+    elif setup_kind == "assets_yaml_only":
+        _write_file(
+            tmp_path / "assets" / "sources" / "raw.asset.yaml",
+            "name: raw.users\ntype: ingestr\n",
+        )
+    elif setup_kind == "assets_py_header":
+        _write_file(
+            tmp_path / "assets" / "etl" / "load.py",
+            '"""@bruin\nname: etl.load\n@bruin"""\nprint(1)\n',
+        )
+    elif setup_kind == "assets_r_header":
+        _write_file(
+            tmp_path / "assets" / "analytics" / "metrics.r",
+            '"@bruin\nname: analytics.metrics\ntype: r\n@bruin"\ncat(1)\n',
         )
 
     assert detect_provider(tmp_path) == expected

@@ -324,6 +324,28 @@ class TestProviderDetectionEdgeCases:
         with patch.object(Path, "rglob", side_effect=OSError("Disk error")):
             assert _detect_provider_from_models(tmp_path) is None
 
+    def test_detect_provider_from_models_assets_skips_vendor_hidden_and_non_files(
+        self, tmp_path: Path
+    ):
+        assets_dir = tmp_path / "assets"
+        (assets_dir / ".venv" / "pkg").mkdir(parents=True)
+        (assets_dir / ".venv" / "pkg" / "ignored.asset.yml").write_text("name: x\n")
+        (assets_dir / "node_modules" / "pkg").mkdir(parents=True)
+        (assets_dir / "node_modules" / "pkg" / "ignored.sql").write_text("/* @bruin @bruin */")
+        (assets_dir / ".hidden").mkdir(parents=True)
+        (assets_dir / ".hidden" / "ignored.r").write_text('"@bruin @bruin"')
+        (assets_dir / "notes.txt").write_text("@bruin")
+        (assets_dir / "plain.sql").write_text("SELECT 1")
+        (assets_dir / "broken.asset.yml").symlink_to(assets_dir / "does_not_exist.yml")
+
+        assert _detect_provider_from_models(tmp_path) is None
+
+    def test_detect_provider_from_models_assets_os_error(self, tmp_path: Path):
+        assets_dir = tmp_path / "assets"
+        assets_dir.mkdir()
+        with patch("tff.core.adapter.os.walk", side_effect=OSError("Disk error")):
+            assert _detect_provider_from_models(tmp_path) is None
+
     def test_detect_provider_from_models_skips_non_files(self, tmp_path: Path):
         models_dir = tmp_path / "models"
         models_dir.mkdir()

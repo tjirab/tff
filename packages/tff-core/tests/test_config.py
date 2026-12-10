@@ -1371,6 +1371,19 @@ def test_render_starter_config_invalid_preset() -> None:
         (["models/staging/s.sql", "models/intermediate/i.sql", "models/marts/m.sql"], "dbt-standard"),
         (["models/finance/stg_orders.sql"], "dbt-standard"),
         (["models/misc/orders.sql"], "default"),
+        (["assets/staging/stg.sql", "assets/marts/fct.sql"], "dbt-standard"),
+        (["assets/bronze/raw_orders.sql", "assets/silver/orders.sql"], "medallion"),
+        (["assets/flat/brz_orders.py"], "medallion"),
+        (["assets/flat/stg_orders.r"], "dbt-standard"),
+        (["assets/flat/brz_orders.asset.yml"], "medallion"),
+        (
+            [
+                "assets/.venv/lib/core/mod.py",
+                "assets/node_modules/pkg/core/index.py",
+                "assets/misc/orders.py",
+            ],
+            "default",
+        ),
     ],
 )
 def test_detect_layer_preset(
