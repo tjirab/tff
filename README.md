@@ -94,8 +94,22 @@ uvx --from "tff-core[dataform]" tff check   # or: pip install "tff-core[dataform
 | **Model Health Scoring** | Computes an objective repository health metric (0–100) and gates CI builds via `tff health --fail-under 80`. |
 | **CI/CD Pipeline Governance** | Official GitHub Action (`tjirab/tff@v1`) diffs PR changes against base branches, gates merges, and generates inline annotations. |
 | **Automated Remediation** | Safely synchronizes model name declarations to file stems via `tff lint --fix`. |
-| **Multi-Engine Support** | Native semantic analysis across dbt, SQLMesh, and Google Cloud Dataform projects without warehouse connection overhead. |
+| **Multi-Engine Support** | Native semantic analysis across dbt, SQLMesh, and Google Cloud Dataform projects without warehouse connection overhead (including zero-`sqlmesh` static parsing for declarative YAML/SQL projects). |
 | **IDE & LSP Diagnostics** | Built-in `tff lsp --stdio` server and [VS Code extension](editors/vscode/README.md) surface findings inline while editing SQL models. |
+
+---
+
+## Scale & Performance
+
+`tff` is benchmarked against a 2,000-model synthetic dbt monorepo (`uv run python scripts/benchmark.py --scale 2000`) covering AST parsing, model rules, and DAG-wide checks:
+
+| Workload (2,000 dbt models) | Wall-Clock Time | Peak RSS |
+| --- | --- | --- |
+| Cold run (uncached AST, 7,608 findings) | **1.92s** (~1,042 models/s) | 151.7 MiB |
+| Warm run (on-disk AST cache) | **1.64s** | 151.7 MiB |
+| Incremental run (`--since`, 5 changed models) | **0.87s** | 151.7 MiB |
+
+Measured locally on Apple Silicon (macOS, Python 3.12); `.github/workflows/benchmark.yml` tracks 2,000-model latency weekly in CI.
 
 ---
 
