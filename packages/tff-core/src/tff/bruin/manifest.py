@@ -450,6 +450,7 @@ def _parse_pipeline_json(
     """Parse JSON output from `bruin internal parse-pipeline` into ModelRepresentation objects."""
     pipelines = data if isinstance(data, list) else [data]
     mapped: dict[str, ModelRepresentation] = {}
+    resolved_root = project_root.resolve()
 
     for pipeline in pipelines:
         if not isinstance(pipeline, dict):
@@ -484,9 +485,17 @@ def _parse_pipeline_json(
             content = exec_file.get("content") if isinstance(exec_file, dict) else None
             if isinstance(content, str) and file_path.suffix.lower() == ".sql":
                 sql_body = strip_bruin_header(content)
-            elif file_path.suffix.lower() == ".sql" and file_path.is_file():
-                disk_content = read_file_safe(file_path)
-                sql_body = strip_bruin_header(disk_content) if disk_content is not None else ""
+            elif file_path.suffix.lower() == ".sql":
+                if not file_path.resolve().is_relative_to(resolved_root):
+                    logger.warning(
+                        "Skipping disk read for Bruin asset '%s': path '%s' is outside project root '%s'.",
+                        asset.get("name") or raw_path or "asset",
+                        file_path,
+                        project_root,
+                    )
+                elif file_path.is_file():
+                    disk_content = read_file_safe(file_path)
+                    sql_body = strip_bruin_header(disk_content) if disk_content is not None else ""
 
             model = _build_model_representation(
                 asset,
