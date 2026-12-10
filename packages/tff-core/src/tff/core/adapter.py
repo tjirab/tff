@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import os
 import re
 from abc import ABC, abstractmethod
 from pathlib import Path
@@ -10,6 +11,7 @@ from typing import TYPE_CHECKING, Any, Callable, Sequence
 
 import yaml
 
+from tff.core.config import SKIP_DIRS as _SKIP_DIRS
 from tff.core.exceptions import TffDependencyError, TffProviderError
 
 
@@ -361,11 +363,18 @@ def _detect_provider_from_models(project_root: Path) -> str | None:
     assets_dir = project_root / "assets"
     if assets_dir.is_dir():
         try:
-            for ext in ("*.asset.yml", "*.asset.yaml", "*.sql", "*.py"):
-                for file_path in assets_dir.rglob(ext):
+            for root, dirs, filenames in os.walk(assets_dir):
+                dirs[:] = sorted(
+                    d for d in dirs if d not in _SKIP_DIRS and not d.startswith(".")
+                )
+                for fname in sorted(filenames):
+                    lower = fname.lower()
+                    if not lower.endswith((".asset.yml", ".asset.yaml", ".sql", ".py", ".r")):
+                        continue
+                    file_path = Path(root) / fname
                     if not file_path.is_file():
                         continue
-                    if file_path.name.lower().endswith((".asset.yml", ".asset.yaml")):
+                    if lower.endswith((".asset.yml", ".asset.yaml")):
                         return "bruin"
                     content = file_path.read_text(encoding="utf-8", errors="ignore")
                     if "@bruin" in content:

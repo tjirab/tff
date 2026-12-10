@@ -13,14 +13,13 @@ from typing import TYPE_CHECKING, Any, Sequence
 
 import yaml
 
+from tff.core.config import SKIP_DIRS as _SKIP_DIRS
 from tff.core.model import ColumnRepresentation, ModelRepresentation, read_file_safe
 
 if TYPE_CHECKING:
     from tff.core.config import FitnessFunctionsConfig
 
 logger = logging.getLogger(__name__)
-
-_SKIP_DIRS = frozenset({".git", ".venv", ".tff_cache", "node_modules", "__pycache__", ".bruin"})
 
 _SQL_HEADER_RE = re.compile(r"/\*\s*@bruin\b(.*?)@bruin\s*\*/", re.DOTALL)
 _PY_HEADER_RE = re.compile(

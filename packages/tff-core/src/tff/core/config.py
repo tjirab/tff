@@ -26,6 +26,10 @@ Severity = Literal["error", "warning"]
 
 DEFAULT_LAYER_ORDER: list[str] = ["staging", "intermediate", "core", "marts"]
 
+SKIP_DIRS: frozenset[str] = frozenset(
+    {".git", ".venv", ".tff_cache", "node_modules", "__pycache__", ".bruin"}
+)
+
 DEFAULT_LAYER_PREFIXES: dict[str, str] = {
     "stg_": "staging",
     "int_": "intermediate",
@@ -135,15 +139,22 @@ def detect_layer_preset(project_root: Path) -> str:
     """Inspect model folders and filenames to suggest the closest built-in layer preset."""
     dir_names: set[str] = set()
     stems: list[str] = []
-    for base_name in ("models", "definitions"):
+    for base_name in ("models", "definitions", "assets"):
         base_dir = project_root / base_name
         if not base_dir.is_dir():
             continue
-        for p in base_dir.rglob("*"):
-            if p.is_dir():
-                dir_names.add(p.name.lower())
-            elif p.is_file() and p.suffix.lower() in (".sql", ".sqlx"):
-                stems.append(p.stem.lower())
+        for _, dirs, files in os.walk(base_dir):
+            dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not d.startswith(".")]
+            for d in dirs:
+                dir_names.add(d.lower())
+            for fname in files:
+                lower = fname.lower()
+                if lower.endswith((".asset.yml", ".asset.yaml")):
+                    stems.append(lower.rsplit(".asset.", 1)[0])
+                else:
+                    p = Path(lower)
+                    if p.suffix in (".sql", ".sqlx", ".py", ".r"):
+                        stems.append(p.stem)
 
     if dir_names & {"bronze", "silver", "gold"} or any(
         s.startswith(("brz_", "bronze_", "slv_", "silver_", "gld_", "gold_")) for s in stems
