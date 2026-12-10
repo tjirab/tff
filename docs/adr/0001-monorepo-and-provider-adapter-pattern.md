@@ -9,6 +9,7 @@
 ## Context and Problem Statement
 
 Modern analytics engineering teams use diverse SQL orchestration frameworks, primarily **dbt**, **SQLMesh**, and **Google Cloud Dataform**. Each framework maintains distinct manifest representations, project configurations, and metadata schemas:
+
 - `dbt` uses `manifest.json` and Jinja-templated SQL files.
 - `SQLMesh` uses Python- or SQL-based model definitions with native macro evaluation.
 - `Dataform` uses `dataform.json` and SQLX definitions with JavaScript blocks.

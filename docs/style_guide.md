@@ -24,6 +24,7 @@ Extraneous iconography and emojis are strictly prohibited across all project sur
 ### Surface Scope
 
 This rule applies universally across:
+
 - Pull Request templates, titles, and descriptions.
 - Documentation, README files, and architectural guides.
 - Git commit messages, branch names, and tags.
@@ -67,6 +68,7 @@ Typography serves as the primary architectural element of the interface.
 ### Monospace Formatting
 
 Use monospace typography for all machine-readable coordinates, identifiers, and executable commands:
+
 - File paths and coordinates: `models/core/users.sql:42:1`
 - Rule identifiers: `banselectstar`, `layer_integrity`, `duplicate_ctes`
 - Commands and flags: `tff check --verbose`, `uv run pytest`

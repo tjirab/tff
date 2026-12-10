@@ -59,20 +59,25 @@ flowchart TD
 * **Declarations** (`type: "declaration"` or JS `declare({ ... })`) are mapped as external models, maintaining the lineage DAG without enforcing internal code style rules.
 
 ### 3. Metadata & Label Mapping
+
 tff extracts model metadata from `.sqlx` config blocks and compilation descriptors:
+
 * **`owner`**: Extracted from `bigquery.labels.owner`, `meta.owner`, or top-level `owner`.
 * **`description`**: Extracted from `description` or `actionDescriptor.description`.
 * **`columns`**: Extracted from `columns` dictionaries or `actionDescriptor.columns` path types.
 * **`tags`**: Extracted from `tags` lists.
 
 ### 4. Audits & Assertion Mapping
+
 * Dataform assertions configured via `assertions: { uniqueKey: ["id"], nonNull: ["id"] }` or table-level `uniqueKey` are mapped to audits (such as `unique_values`).
 * Standalone `.sqlx` assertions are mapped to audit checks on their referenced upstream tables.
 
 ### 5. Layer and Domain Mapping
+
 Dataform organizes models inside `definitions/`. tff automatically infers layers and domains:
-* `definitions/staging/stg_users.sqlx` $\rightarrow$ layer: `staging`
-* `definitions/marts/marketing/dim_customers.sqlx` $\rightarrow$ layer: `marts`, domain: `marketing`
+
+* `definitions/staging/stg_users.sqlx` → layer: `staging`
+* `definitions/marts/marketing/dim_customers.sqlx` → layer: `marts`, domain: `marketing`
 
 This layer and domain structure is evaluated against your `layers.order` configuration and the custom layer isolation boundaries.
 
@@ -98,12 +103,13 @@ tff lint --fix
 ```
 
 When running `tff lint --fix` on Dataform projects:
+
 * **Model declaration synchronization (`filename_equals_modelname`)**:
-  * Updates or injects `name: "<filename_stem>"` inside existing `config { ... }` blocks in `.sqlx` files.
-  * If no `config { ... }` block exists, scaffolds a minimal `config { ... }` block at the top of the file without disrupting existing SQL, JavaScript, or comments.
-  * Executes changes via atomic writes to prevent partial file writes.
+    * Updates or injects `name: "<filename_stem>"` inside existing `config { ... }` blocks in `.sqlx` files.
+    * If no `config { ... }` block exists, scaffolds a minimal `config { ... }` block at the top of the file without disrupting existing SQL, JavaScript, or comments.
+    * Executes changes via atomic writes to prevent partial file writes.
 * **Preserving query and metadata integrity**:
-  * `tff` intentionally does not perform lossy AST query transformations or inject dummy metadata placeholders (`"TODO: Add owner"`). Rules requiring domain context remain transparently visible until authored by engineers.
+    * `tff` intentionally does not perform lossy AST query transformations or inject dummy metadata placeholders (`"TODO: Add owner"`). Rules requiring domain context remain transparently visible until authored by engineers.
 
 ### Health & Architecture Score
 ```bash

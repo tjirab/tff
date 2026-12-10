@@ -434,6 +434,7 @@ tff explain sqlcomplexity --model stg_orders --json
 | `--dialect` | String | `duckdb` | SQL dialect for parsing (e.g. `duckdb`, `snowflake`, `bigquery`, `postgres`). |
 
 The decision points breakdown classifies each cyclomatic point by its kind:
+
 * `CASE (simple)`: A simple categorical value-mapping `CASE` statement (counts as 1 decision point regardless of branch count).
 * `WHEN`: An individual branching condition in a searched `CASE` expression.
 * `IF`: A standalone `IF(...)` conditional function.
@@ -462,6 +463,7 @@ tff provides human-readable diagnostic reporting to prevent raw stack traces dur
 
 ### Diagnostic Blocks
 When domain errors occur (e.g. invalid configuration syntax, missing manifest files, or model resolution errors), tff outputs a structured 3-part diagnostic block strictly to `stderr`:
+
 1. **Error Summary**: What went wrong (`✖ Error: ...`).
 2. **Context Metadata**: Bulleted contextual metadata such as `• Model:`, `• Path:`, `• Rule:`, and `• Provider:`.
 3. **Remediation Hint**: Actionable steps to resolve the issue (`• Hint: ...`).

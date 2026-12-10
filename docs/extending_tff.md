@@ -71,6 +71,7 @@ Custom `Rule` classes support the following class-level attributes for configura
 > **Automatic Documentation Hyperlinking**
 >
 > Declaring `docs_url` (or fallback `help_url`) on your rule class or supplying `docs_url` during `CheckRegistry.register_rule()` automatically hyperlinks the rule in:
+>
 > * **GitHub Actions PR Comments**: Links check names directly in the summary violation tables to your internal runbooks or guidelines.
 > * **SARIF Reports**: Fills the SARIF `helpUri` field so GitHub Code Scanning and IDE SARIF viewers provide a direct remediation link.
 > * **HTML Dashboard (`tff docs`)**: Enables one-click navigation from project findings and model sidebars to your documentation.
@@ -322,6 +323,7 @@ checks:
 ```
 
 When loading plugins, tff:
+
 1. Automatically discovers any `Rule` subclasses and registers them.
 2. Calls `register(registry)` or `register_rules(registry)` hooks if defined.
 3. Automatically discovers any `PipelineAdapter` subclasses and registers them.

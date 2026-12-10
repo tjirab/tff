@@ -184,68 +184,72 @@ Architectural checks evaluate the structure, dependencies, and layout of your en
   }
   ```
   * **`exclusions`**: A list of blocked dependencies. If a model in the `target_layer`/`target_domain` depends on a model in the `source_layer`/`source_domain` (which is the source of the dependency relation), a violation is raised. Omitting domain fields matches all domains in that layer.
-  * **`allowed_exceptions`**: Specific `model` $\rightarrow$ `dependency` pairs to allow even if they match an exclusion rule.
+  * **`allowed_exceptions`**: Specific `model` → `dependency` pairs to allow even if they match an exclusion rule.
 
-  #### Metadata/Tag-driven Fallback
-  If models are organized by functional theme rather than layer directories, `layer_integrity` and `custom_exclusions` will automatically fall back to using tags and metadata:
-  * **Layer**: Set a tag matching one of the layers in the `layers.order` list, or define a `layer` key in model metadata.
-  * **Domain**: Prefix a tag with `domain:`, e.g., `domain:finance`, or define a `domain` key in model metadata.
+#### Metadata/Tag-driven Fallback
 
-  **Example (Functional Theme Layout)**:
-  Assume a model is located at `models/finance/payments_cleared.sql`. Since `finance` is not in your configured `layers.order`, tff's directory parser cannot determine the layer automatically. You can explicitly tag/annotate it:
-  
-  * **dbt (`schema.yml`)**:
-    ```yaml
-    models:
-      - name: payments_cleared
-        config:
-          tags: ["marts"]       # Layer: resolves to marts layer
-          meta:
-            domain: billing     # Domain: sets domain to billing
-    ```
-  
-  * **SQLMesh (`payments_cleared.sql`)**:
-    ```sql
-    MODEL (
-      name finance.payments_cleared,
-      kind VIEW,
-      tags (marts),             -- Resolves the model layer to marts
-      meta (
-        domain billing          -- Resolves the model domain to billing
-      )
-    );
-    ```
+If models are organized by functional theme rather than layer directories, `layer_integrity` and `custom_exclusions` will automatically fall back to using tags and metadata:
 
-  #### YAML-based Configuration
-  Instead of or in addition to a JSON file, custom exclusion rules and exceptions can also be defined directly in `fitness_functions.yaml` under `checks.custom_exclusions` using tags and metadata selectors:
+* **Layer**: Set a tag matching one of the layers in the `layers.order` list, or define a `layer` key in model metadata.
+* **Domain**: Prefix a tag with `domain:`, e.g., `domain:finance`, or define a `domain` key in model metadata.
+
+**Example (Functional Theme Layout)**:
+Assume a model is located at `models/finance/payments_cleared.sql`. Since `finance` is not in your configured `layers.order`, tff's directory parser cannot determine the layer automatically. You can explicitly tag/annotate it:
+
+* **dbt (`schema.yml`)**:
   ```yaml
-  checks:
-    custom_exclusions:
-      enabled: true
-      exclusions:
-        # Exclude public models from depending on pii models via tags
-        - source_tag: "pii"
-          target_tag: "public"
-        # Exclude based on metadata key-value pairs
-        - source_meta:
-            team: "marketing"
-          target_meta:
-            team: "finance"
-        # Combine layer/domain with tag/meta selectors
-        - source_layer: "core"
-          source_tag: "confidential"
-          target_layer: "marts"
-      allowed_exceptions:
-        - model: "marts.public_model"
-          dependency: "core.confidential_model"
+  models:
+    - name: payments_cleared
+      config:
+        tags: ["marts"]       # Layer: resolves to marts layer
+        meta:
+          domain: billing     # Domain: sets domain to billing
   ```
+
+* **SQLMesh (`payments_cleared.sql`)**:
+  ```sql
+  MODEL (
+    name finance.payments_cleared,
+    kind VIEW,
+    tags (marts),             -- Resolves the model layer to marts
+    meta (
+      domain billing          -- Resolves the model domain to billing
+    )
+  );
+  ```
+
+#### YAML-based Configuration
+
+Instead of or in addition to a JSON file, custom exclusion rules and exceptions can also be defined directly in `fitness_functions.yaml` under `checks.custom_exclusions` using tags and metadata selectors:
+
+```yaml
+checks:
+  custom_exclusions:
+    enabled: true
+    exclusions:
+      # Exclude public models from depending on pii models via tags
+      - source_tag: "pii"
+        target_tag: "public"
+      # Exclude based on metadata key-value pairs
+      - source_meta:
+          team: "marketing"
+        target_meta:
+          team: "finance"
+      # Combine layer/domain with tag/meta selectors
+      - source_layer: "core"
+        source_tag: "confidential"
+        target_layer: "marts"
+    allowed_exceptions:
+      - model: "marts.public_model"
+        dependency: "core.confidential_model"
+```
 
 ---
 
 ### Schema Contracts (`schema_contracts`)
 
 * **What it checks**:
-  * Enforces schema structural parity between related models to ensure they stay in sync. Contracts can be configured directly in `fitness_functions.yaml` or in an external JSON file.
+    * Enforces schema structural parity between related models to ensure they stay in sync. Contracts can be configured directly in `fitness_functions.yaml` or in an external JSON file.
 * **How to configure**:
   Defined under `contract_groups` (or under `checks.schema_contracts`) in `fitness_functions.yaml`:
   ```yaml
@@ -272,58 +276,65 @@ Architectural checks evaluate the structure, dependencies, and layout of your en
     schema_contracts:
       enabled: true
   ```
-  The schema contracts file (e.g., `linter_contract_groups.json`) supports two contract formats:
-  
-  #### 1. Column Parity Groups
-  Enforces that member models contain the exact same columns in the exact same order as a reference model.
-  ```json
-  {
-    "column_parity_groups": [
-      {
-        "models_dir": "models/core",
-        "reference": "dim_customer_ref.sql",
-        "exclude_columns": ["created_at", "updated_at"],
-        "reference_substitutions": {
-          "customer_id": "id"
-        },
-        "members": [
-          {
-            "file": "dim_customer_replica.sql",
-            "substitutions": {
-              "cust_id": "id"
-            }
-          }
-        ]
-      }
-    ]
-  }
-  ```
-  * `models_dir`: The base directory within the project root for the files.
-  * `reference`: The SQL file of the source-of-truth model.
-  * `exclude_columns` (optional): Columns to ignore in the comparison.
-  * `reference_substitutions` (optional): Maps reference columns to a common name for comparison.
-  * `members`: The list of member models. Each member can define own `substitutions` to align column names.
 
-  #### 2. Dimension Parity Groups
-  Enforces that two models contain the exact same set of dimension columns, regardless of their select order.
-  ```json
-  {
-    "dimension_parity_groups": [
-      {
-        "models_dir": "models/core",
-        "left": {
-          "file": "fact_sales.sql",
-          "exclude_columns": ["revenue"]
-        },
-        "right": {
-          "file": "fact_orders.sql",
-          "exclude_columns": ["quantity"]
+The schema contracts file (e.g., `linter_contract_groups.json`) supports two contract formats:
+
+#### 1. Column Parity Groups
+
+Enforces that member models contain the exact same columns in the exact same order as a reference model.
+
+```json
+{
+  "column_parity_groups": [
+    {
+      "models_dir": "models/core",
+      "reference": "dim_customer_ref.sql",
+      "exclude_columns": ["created_at", "updated_at"],
+      "reference_substitutions": {
+        "customer_id": "id"
+      },
+      "members": [
+        {
+          "file": "dim_customer_replica.sql",
+          "substitutions": {
+            "cust_id": "id"
+          }
         }
+      ]
+    }
+  ]
+}
+```
+
+* `models_dir`: The base directory within the project root for the files.
+* `reference`: The SQL file of the source-of-truth model.
+* `exclude_columns` (optional): Columns to ignore in the comparison.
+* `reference_substitutions` (optional): Maps reference columns to a common name for comparison.
+* `members`: The list of member models. Each member can define own `substitutions` to align column names.
+
+#### 2. Dimension Parity Groups
+
+Enforces that two models contain the exact same set of dimension columns, regardless of their select order.
+
+```json
+{
+  "dimension_parity_groups": [
+    {
+      "models_dir": "models/core",
+      "left": {
+        "file": "fact_sales.sql",
+        "exclude_columns": ["revenue"]
+      },
+      "right": {
+        "file": "fact_orders.sql",
+        "exclude_columns": ["quantity"]
       }
-    ]
-  }
-  ```
-  * `left` / `right`: The configuration for each of the two models to compare, along with optional column exclusions.
+    }
+  ]
+}
+```
+
+* `left` / `right`: The configuration for each of the two models to compare, along with optional column exclusions.
 
 ---
 
@@ -464,7 +475,7 @@ Architectural checks evaluate the structure, dependencies, and layout of your en
 * **What it checks**:
   * Validates data type parity for joined columns across SQL queries to eliminate **Connascence of Type (CoT)**.
   * Walks join condition expressions (`ON left.col = right.col` and `USING (col)`), extracts columns on both sides, resolves their data types from project model metadata, and flags any incompatible type mismatches.
-  * Honors explicit casts (e.g. `CAST(id AS VARCHAR) = user_id`), infers return types of common scalar and wrapper functions (e.g. `LOWER`, `UPPER`, `TRIM`, `CONCAT`, `DATE_TRUNC`, `DATE`, `TIMESTAMP`, `COALESCE`, `IF`, `CASE`), and recognizes dialect-equivalent type families (e.g. `VARCHAR` $\leftrightarrow$ `TEXT`, `INT` $\leftrightarrow$ `BIGINT`).
+  * Honors explicit casts (e.g. `CAST(id AS VARCHAR) = user_id`), infers return types of common scalar and wrapper functions (e.g. `LOWER`, `UPPER`, `TRIM`, `CONCAT`, `DATE_TRUNC`, `DATE`, `TIMESTAMP`, `COALESCE`, `IF`, `CASE`), and recognizes dialect-equivalent type families (e.g. `VARCHAR` ↔ `TEXT`, `INT` ↔ `BIGINT`).
 
 * **Why it matters (The "Why")**:
   Joining columns with mismatching data types (e.g. `VARCHAR` joined to `INTEGER`) causes dynamic type casting overhead across every processed row, disables database index and partition scans, or leads to runtime execution failures. It introduces **Connascence of Type (CoT)** where models are tightly and invisibly coupled to upstream internal type representations.
@@ -865,15 +876,28 @@ health:
 ### Scoring Formula
 
 1. **Model-Level Checks** (e.g. `ban_select_star`, `metadata`):
-   $$\text{penalty points} = (\text{error count} \times \text{penalty}_{\text{error}}) + (\text{warning count} \times \text{penalty}_{\text{warning}})$$
-   $$\text{score} = \max\left(0, 100 \times \left(1 - \frac{\text{penalty points}}{\text{penalty}_{\text{error}} \times \text{total models}}\right)\right)$$
+
+    $$
+    \text{penalty points} = (\text{error count} \times \text{penalty}_{\text{error}}) + (\text{warning count} \times \text{penalty}_{\text{warning}})
+    $$
+
+    $$
+    \text{score} = \max\left(0, 100 \times \left(1 - \frac{\text{penalty points}}{\text{penalty}_{\text{error}} \times \text{total models}}\right)\right)
+    $$
 
 2. **Project-Level Checks** (e.g. `layer_integrity`, `dependency_graph`):
-   $$\text{score} = \max\left(0, 100 - (\text{error count} \times \text{penalty}_{\text{proj\_error}} + \text{warning count} \times \text{penalty}_{\text{proj\_warn}})\right)$$
+
+    $$
+    \text{score} = \max\left(0, 100 - (\text{error count} \times \text{penalty}_{\text{proj\_error}} + \text{warning count} \times \text{penalty}_{\text{proj\_warn}})\right)
+    $$
 
 3. **Overall Health Score**:
-   The weighted average across all active checks:
-   $$\text{Overall Score} = \frac{\sum (\text{score}_i \times \text{weight}_i)}{\sum \text{weight}_i}$$
+
+    The weighted average across all active checks:
+
+    $$
+    \text{Overall Score} = \frac{\sum (\text{score}_i \times \text{weight}_i)}{\sum \text{weight}_i}
+    $$
 
 ---
 
@@ -887,6 +911,7 @@ tff provides an extensible plugin architecture that enables teams to implement p
 ### Overview
 
 Plugins can be registered through two mechanisms:
+
 1. **Python Package Entry Points**: Distributed Python packages exposing `tff.rules` and `tff.adapters` entry points are discovered automatically when installed in your Python environment.
 2. **Configuration File Plugins**: Local Python scripts or installed modules declared under the `plugins:` list in `fitness_functions.yaml`.
 
@@ -977,6 +1002,7 @@ class MyCustomEngineAdapter(PipelineAdapter):
 ```
 
 To register the adapter, either:
+
 - Expose it in a plugin file/module (auto-discovered),
 - Define `register_adapters()` in your plugin module, or
 - Call `register_adapter("custom_engine", MyCustomEngineAdapter)`.
@@ -1026,6 +1052,7 @@ Rather than aborting the entire evaluation run and discarding findings for all o
 ### Quality Violations vs. Execution Errors
 
 It is important to distinguish `rule_execution_error` from standard architectural and linter violations:
+
 * **Fitness Function Violations** (e.g. `layer_integrity`, `ban_select_star`, `mart_naming`): The model was successfully parsed and evaluated, but its architecture or SQL style violated a configured governance rule.
 * **Execution Errors** (`rule_execution_error`): The rule could not be evaluated because an unexpected exception occurred during model inspection, AST parsing, or rule execution.
 
