@@ -136,7 +136,7 @@ class TffManifestError(TffError, OSError):
     """Exception raised for provider manifest loading and parsing failures.
 
     Attributes:
-        provider: Provider identifier (e.g. 'dbt', 'dataform', 'sqlmesh').
+        provider: Provider identifier (e.g. 'dbt', 'dataform', 'sqlmesh', 'bruin').
         path: Resolved path to the manifest file if applicable.
     """
 
@@ -215,7 +215,7 @@ class TffDependencyError(TffError, ImportError):
     """Exception raised when an optional provider adapter or package dependency is missing.
 
     Attributes:
-        provider: Provider identifier (e.g. 'dbt', 'sqlmesh', 'dataform').
+        provider: Provider identifier (e.g. 'dbt', 'sqlmesh', 'dataform', 'bruin').
         project_root: Project root directory or list of project roots.
         package_hint: Suggested package or extra installation string (e.g. 'tff-core[dbt]').
     """
@@ -334,7 +334,7 @@ def normalize_os_error(
         operation: Operation being attempted (e.g. 'read', 'write', 'open').
         model_name: Optional model identifier for model-specific context.
         expected_type: Description of expected resource (e.g. 'file', 'SQL file', 'manifest file').
-        provider: Optional provider name (e.g. 'dbt', 'dataform', 'sqlmesh').
+        provider: Optional provider name (e.g. 'dbt', 'dataform', 'sqlmesh', 'bruin').
         hint: Explicit hint overriding automatic hint generation.
         details: Additional contextual dictionary attributes.
 
