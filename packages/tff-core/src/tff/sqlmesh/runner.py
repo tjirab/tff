@@ -4,19 +4,25 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Sequence
+from typing import TYPE_CHECKING, Sequence
 
-try:
+if TYPE_CHECKING:
     from sqlmesh.core.console import LinterConsole
     from sqlmesh.core.context import Context
     from sqlmesh.core.linter.definition import AnnotatedRuleViolation
     from tff.sqlmesh.loader import FitnessLoader, map_sqlmesh_model
-except ImportError:  # pragma: no cover - optional sqlmesh runtime
-    LinterConsole = object  # type: ignore[assignment,misc]
-    Context = None  # type: ignore[assignment,misc]
-    AnnotatedRuleViolation = None  # type: ignore[assignment,misc]
-    FitnessLoader = None  # type: ignore[assignment,misc]
-    map_sqlmesh_model = None  # type: ignore[assignment]
+else:
+    try:
+        from sqlmesh.core.console import LinterConsole
+        from sqlmesh.core.context import Context
+        from sqlmesh.core.linter.definition import AnnotatedRuleViolation
+        from tff.sqlmesh.loader import FitnessLoader, map_sqlmesh_model
+    except ImportError:  # pragma: no cover - optional sqlmesh runtime
+        LinterConsole = object
+        Context = None
+        AnnotatedRuleViolation = None
+        FitnessLoader = None
+        map_sqlmesh_model = None
 
 from tff.core.adapter import normalize_project_roots
 from tff.core.config import FitnessFunctionsConfig, load_fitness_config
@@ -307,7 +313,6 @@ def get_executed_checks(
 
 
 def map_sqlmesh_context_models(context: Context) -> dict[str, ModelRepresentation]:
-    assert map_sqlmesh_model is not None
     mapped = {}
     for model_name, model in context.models.items():
         mapped[str(model_name)] = map_sqlmesh_model(model)
