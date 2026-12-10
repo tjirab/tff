@@ -1377,20 +1377,9 @@ def load_fitness_config(
     config._config_file_found = config_found
 
     if config.plugins:
-        if is_safe_mode(safe_mode):
-            raise TffConfigError(
-                "Loading local Python plugins is disabled in --safe-mode.",
-                path=primary_root,
-                hint=(
-                    "Review configured 'plugins' files for untrusted code and re-run "
-                    "without --safe-mode (or set safe-mode: 'false' in GitHub Actions) "
-                    "for trusted repositories."
-                ),
-                details={"plugins": config.plugins},
-            )
         from tff.core.plugins import load_plugins
 
-        load_plugins(config.plugins, project_root=primary_root)
+        load_plugins(config.plugins, project_root=primary_root, safe_mode=safe_mode)
 
     return config
 

@@ -336,3 +336,45 @@ class IdempotentRule(Rule):
     # Second load with same path should be skipped
     loaded2 = load_plugins([plugin_file], project_root=tmp_path, registry=reg)
     assert len(loaded2) == 0
+
+
+@pytest.mark.parametrize(
+    "caller",
+    [
+        lambda p, root, reg, **kw: load_plugins([p], project_root=root, registry=reg, **kw),
+        lambda p, root, reg, **kw: load_plugin_module_or_file(p, project_root=root, registry=reg, **kw),
+        lambda p, root, reg, **kw: reg.load_plugins([p], project_root=root, **kw),
+    ],
+    ids=["load_plugins", "load_plugin_module_or_file", "CheckRegistry.load_plugins"],
+)
+def test_plugin_loaders_reject_in_safe_mode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caller
+) -> None:
+    from tff.core.config import safe_mode_env
+    from tff.core.exceptions import TffConfigError
+
+    reg = CheckRegistry()
+    evil = tmp_path / "evil_plugin.py"
+    evil.write_text("raise RuntimeError('should never execute')\n", encoding="utf-8")
+
+    with safe_mode_env(True):
+        with pytest.raises(TffConfigError, match="disabled in --safe-mode") as exc_info:
+            caller(evil, tmp_path, reg)
+        assert exc_info.value.path == tmp_path
+        assert exc_info.value.details["plugins"] == [str(evil)]
+        assert str(evil) not in reg._loaded_plugins
+        assert load_plugins([], project_root=tmp_path, registry=reg) == []
+
+    monkeypatch.setenv("TFF_SAFE_MODE", "1")
+    with pytest.raises(TffConfigError, match="disabled in --safe-mode"):
+        caller(evil, tmp_path, reg)
+
+    ok = tmp_path / "ok_plugin.py"
+    ok.write_text(
+        "from tff.core.rules.base import Rule\nclass OkRule(Rule):\n    name = 'ok_rule'\n",
+        encoding="utf-8",
+    )
+    loaded = caller(ok, tmp_path, reg, safe_mode=False)
+    assert len(loaded) == 1
+    assert reg.get("ok_rule") is not None
+
