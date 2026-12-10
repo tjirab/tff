@@ -223,16 +223,19 @@ class TffLanguageServer:
             return []
 
         root = self.project_root or file_path.parent
-        provider, config = self._load_workspace_context(root)
-
+        resolved_uri = file_path.as_uri()
         if sql_text is not None:
             self._open_buffers[uri] = sql_text
 
         findings: list[LintFinding] = []
-        adapter: Any = None
-        ran_adapter = False
-        if provider is not None:
-            with safe_mode_env(is_safe_mode(self.safe_mode)):
+        grouped: dict[str, list[dict[str, Any]]] = {}
+        diags: list[dict[str, Any]] = []
+
+        with safe_mode_env(is_safe_mode(self.safe_mode)):
+            provider, config = self._load_workspace_context(root)
+            adapter: Any = None
+            ran_adapter = False
+            if provider is not None:
                 try:
                     adapter = get_adapter(provider)
                     findings, _, _ = adapter.run_checks(project_root=root, config=config)
@@ -240,29 +243,28 @@ class TffLanguageServer:
                 except Exception as exc:
                     logger.debug("LSP adapter run skipped for %s: %s", uri, exc)
 
-        grouped = group_findings_by_uri(findings, root) if ran_adapter else {}
-        resolved_uri = file_path.as_uri()
-        diags = grouped.get(resolved_uri, [])
+            grouped = group_findings_by_uri(findings, root) if ran_adapter else {}
+            diags = grouped.get(resolved_uri, [])
 
-        # Always evaluate unsaved editor buffer for uri (merging project DAG findings)
-        active_sql = sql_text if sql_text is not None else self._open_buffers.get(uri)
-        if active_sql is not None:
-            base_model = (
-                self._find_loaded_model(adapter, root, resolved_uri)
-                if ran_adapter and adapter is not None
-                else None
-            )
-            dag_findings = [
-                f
-                for f in findings
-                if f.path
-                and _resolve_finding_uri(f.path, root) == resolved_uri
-                and _is_dag_check(f.check)
-            ]
-            buffer_findings = self._lint_unsaved_sql(
-                file_path, active_sql, provider, config, base_model=base_model
-            )
-            diags = [finding_to_lsp_diagnostic(f) for f in (dag_findings + buffer_findings)]
+            # Always evaluate unsaved editor buffer for uri (merging project DAG findings)
+            active_sql = sql_text if sql_text is not None else self._open_buffers.get(uri)
+            if active_sql is not None:
+                base_model = (
+                    self._find_loaded_model(adapter, root, resolved_uri)
+                    if ran_adapter and adapter is not None
+                    else None
+                )
+                dag_findings = [
+                    f
+                    for f in findings
+                    if f.path
+                    and _resolve_finding_uri(f.path, root) == resolved_uri
+                    and _is_dag_check(f.check)
+                ]
+                buffer_findings = self._lint_unsaved_sql(
+                    file_path, active_sql, provider, config, base_model=base_model
+                )
+                diags = [finding_to_lsp_diagnostic(f) for f in (dag_findings + buffer_findings)]
 
         for stale_uri in list(self._published_uris):
             if stale_uri != resolved_uri and stale_uri not in grouped and stale_uri not in self._open_buffers:

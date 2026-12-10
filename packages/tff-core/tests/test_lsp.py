@@ -14,7 +14,7 @@ from conftest import _make_finding, _make_model
 from tff.core.checks.duplicate_ctes import collect_duplicate_cte_findings
 from tff.core.checks.join_type_parity import collect_join_type_parity_findings
 from tff.core.cli import main
-from tff.core.config import FitnessFunctionsConfig
+from tff.core.config import FitnessFunctionsConfig, is_safe_mode
 from tff.core.rules.ban_select_star import BanSelectStar
 from tff.core.rules.base import extract_ast_span
 from tff.lsp.server import (
@@ -280,3 +280,45 @@ def test_lsp_framing_and_lifecycle(tmp_path: Path) -> None:
 
     with patch.object(sys, "stdout", new_callable=io.StringIO):
         assert main(["help", "lsp"]) == 0
+
+
+def test_lsp_safe_mode_preserved_for_unsaved_buffers() -> None:
+    from tff.dbt.adapter import DBTAdapter
+
+    repo_root = Path(__file__).resolve().parents[3]
+    dbt_proj = repo_root / "examples" / "minimal-dbt-project"
+    stg_customers = (dbt_proj / "models/staging/stg_customers.sql").resolve()
+
+    observed: list[tuple[str, bool]] = []
+    orig_run_checks = DBTAdapter.run_checks
+    orig_load_models = DBTAdapter.load_models
+    orig_check_model = BanSelectStar.check_model
+
+    def spy_run_checks(self, *args, **kwargs):
+        observed.append(("run_checks", is_safe_mode()))
+        return orig_run_checks(self, *args, **kwargs)
+
+    def spy_load_models(self, *args, **kwargs):
+        observed.append(("load_models", is_safe_mode()))
+        return orig_load_models(self, *args, **kwargs)
+
+    def spy_check_model(self, model):
+        observed.append(("check_model", is_safe_mode()))
+        return orig_check_model(self, model)
+
+    assert is_safe_mode() is False
+    server = TffLanguageServer(project_root=dbt_proj, safe_mode=True)
+    with (
+        patch.object(DBTAdapter, "run_checks", spy_run_checks),
+        patch.object(DBTAdapter, "load_models", spy_load_models),
+        patch.object(BanSelectStar, "check_model", spy_check_model),
+    ):
+        diags = server.diagnose_uri(
+            stg_customers.as_uri(), sql_text="SELECT * FROM raw_orders"
+        )
+
+    assert any(d["code"] == "banselectstar" for d in diags)
+    assert ("run_checks", True) in observed
+    assert ("load_models", True) in observed
+    assert ("check_model", True) in observed
+    assert is_safe_mode() is False
