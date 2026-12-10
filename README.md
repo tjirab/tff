@@ -9,7 +9,7 @@
 [![Documentation Status](https://readthedocs.org/projects/tff/badge/?version=latest)](https://tff.readthedocs.io/en/latest/?badge=latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-SQL linters check syntax and formatting in individual files, but they do not analyze the transformation graph. **tff** evaluates transformation models holistically—enforcing layer boundaries, domain contracts, and logic deduplication across the entire data warehouse DAG.
+SQL linters check syntax and formatting in individual files, but they do not analyze the transformation graph. **tff** evaluates transformation models holistically. It enforces layer boundaries, checks domain contracts, and detects logic deduplication across the entire data warehouse DAG.
 
 ```text
 $ tff check
@@ -45,7 +45,7 @@ FAIL — 4 errors block merge. Run `tff lint --fix` for auto-correctable rules.
 
 ---
 
-## Quickstart (Zero Configuration — dbt Primary)
+## Quickstart with dbt
 
 Run `tff` (installed from the **`tff-core`** PyPI package) inside any existing dbt repository—no `dbt-core` runtime dependency or warehouse connection required. **No configuration file required**—`tff` automatically infers standard layer conventions (`staging` → `intermediate` → `core` → `marts`) and audits your compiled `manifest.json`:
 
@@ -103,22 +103,22 @@ uvx --from "tff-core[dataform]" tff check   # or: pip install "tff-core[dataform
 
 Complete specifications, configuration guides, and architectural documentation are available at [**tff.readthedocs.io**](https://tff.readthedocs.io/):
 
-- [**Getting Started & Integrations**](https://tff.readthedocs.io/) — Guides for [dbt](https://tff.readthedocs.io/en/latest/dbt/), [SQLMesh](https://tff.readthedocs.io/en/latest/sqlmesh/), and [Dataform](https://tff.readthedocs.io/en/latest/dataform/).
-- [**Rules & Checks Reference**](https://tff.readthedocs.io/en/latest/rules_and_checks/) — Catalog of architectural checks and linter rules.
-- [**CLI Reference Guide**](https://tff.readthedocs.io/en/latest/cli/) — Command-line interface reference, options, and output formats (SARIF, JSON, HTML).
-- [**CI/CD & GitHub Actions**](https://tff.readthedocs.io/en/latest/ci_cd/) — Automated PR governance with `tjirab/tff@v1` and pre-commit hooks.
-- [**Extending tff**](https://tff.readthedocs.io/en/latest/extending_tff/) — Authoring custom rules, checks, and plugins.
-- [**Architecture Decision Records (ADRs)**](docs/adr/README.md) — Technical decision log and architecture decision records.
-- [**GitLab Case Study**](https://tff.readthedocs.io/en/latest/case_study_gitlab/) — Architectural audit of 2,200+ models in enterprise dbt pipelines.
-- [**Style Guide & Design System**](docs/style_guide.md) — Functional design principles, typography, and documentation standards.
+- [**Getting Started & Integrations**](https://tff.readthedocs.io/): Guides for [dbt](https://tff.readthedocs.io/en/latest/dbt/), [SQLMesh](https://tff.readthedocs.io/en/latest/sqlmesh/), and [Dataform](https://tff.readthedocs.io/en/latest/dataform/).
+- [**Rules & Checks Reference**](https://tff.readthedocs.io/en/latest/rules_and_checks/): Catalog of architectural checks and linter rules.
+- [**CLI Reference Guide**](https://tff.readthedocs.io/en/latest/cli/): Command-line interface reference, options, and output formats (SARIF, JSON, HTML).
+- [**CI/CD & GitHub Actions**](https://tff.readthedocs.io/en/latest/ci_cd/): Automated PR governance with `tjirab/tff@v1` and pre-commit hooks.
+- [**Extending tff**](https://tff.readthedocs.io/en/latest/extending_tff/): Authoring custom rules, checks, and plugins.
+- [**Architecture Decision Records (ADRs)**](docs/adr/README.md): Technical decision log and architecture decision records.
+- [**GitLab Case Study**](https://tff.readthedocs.io/en/latest/case_study_gitlab/): Architectural audit of 2,200+ models in enterprise dbt pipelines.
+- [**Style Guide & Design System**](docs/style_guide.md): Functional design principles, typography, and documentation standards.
 
 ---
 
 ## Security & Trust Model
 
-> **Trust model:** By default locally, `tff` loads custom Python rules from `plugins:` or SQLMesh `linter/` directories and can invoke `dbt parse` / `dataform compile` when precompiled manifests are missing.
->
-> **CI & Untrusted Repositories (`--safe-mode`):** Use `tff check --safe-mode` (alias `--no-plugins`, enabled by default via `safe-mode: "true"` in `tjirab/tff@v1`) when auditing untrusted pull requests. Safe mode blocks local Python `plugins:`, SQLMesh `config.py` / `linter/*.py`, target `.venv` injection, and compilation subprocesses, requiring precompiled manifests/YAML configs instead.
+**Trust model:** By default locally, `tff` loads custom Python rules from `plugins:` or SQLMesh `linter/` directories and can invoke `dbt parse` / `dataform compile` when precompiled manifests are missing.
+
+**CI & Untrusted Repositories (`--safe-mode`):** Use `tff check --safe-mode` (alias `--no-plugins`, enabled by default via `safe-mode: "true"` in `tjirab/tff@v1`) when auditing untrusted pull requests. Safe mode blocks local Python `plugins:`, SQLMesh `config.py` / `linter/*.py`, target `.venv` injection, and compilation subprocesses, requiring precompiled manifests/YAML configs instead.
 
 ---
 
