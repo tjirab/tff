@@ -244,13 +244,20 @@ class ModelRepresentation:
         if sql is None:
             return None
 
-        # Clean/strip SQLMesh MODEL block and Dataform/Jinja blocks if present
+        # Clean/strip SQLMesh MODEL block, Bruin @bruin block, and Dataform/Jinja blocks if present
         import re
-        from tff.core.utils.jinja import clean_dataform_for_parsing, clean_jinja_for_parsing
+        from tff.core.utils.jinja import (
+            clean_bruin_for_parsing,
+            clean_dataform_for_parsing,
+            clean_jinja_for_parsing,
+        )
 
         cleaned_sql = re.sub(r"^MODEL\s*\(.*?\)\s*;", "", sql, flags=re.DOTALL | re.IGNORECASE).strip()
+        cleaned_sql = clean_bruin_for_parsing(cleaned_sql)
         cleaned_sql = clean_dataform_for_parsing(cleaned_sql)
         cleaned_sql = clean_jinja_for_parsing(cleaned_sql, provider=self.provider)
+        if not cleaned_sql or not cleaned_sql.strip():
+            return None
         try:
             from tff.core.ast_cache import parse_sql_with_cache
 

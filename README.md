@@ -1,6 +1,6 @@
 # tff
 
-### Fast, zero-warehouse-cost architectural linter & health dashboard for dbt (plus SQLMesh & Dataform).
+### Fast, zero-warehouse-cost architectural linter & health dashboard for dbt (plus SQLMesh, Dataform & Bruin).
 **Catch illegal upstream joins, layer violations, and duplicate transformation logic in CI without warehouse credentials or `dbt-core` runtime overhead.**
 
 [![PyPI version](https://img.shields.io/pypi/v/tff-core.svg?logo=pypi)](https://pypi.org/project/tff-core/)
@@ -64,7 +64,7 @@ tff health
 ```
 
 <details>
-<summary>Additional Supported Engines: SQLMesh & Google Cloud Dataform</summary>
+<summary>Additional Supported Engines: SQLMesh, Google Cloud Dataform & Bruin</summary>
 
 ```bash
 # SQLMesh
@@ -72,6 +72,9 @@ uvx --from "tff-core[sqlmesh]" tff check    # or: pip install "tff-core[sqlmesh]
 
 # Google Cloud Dataform
 uvx --from "tff-core[dataform]" tff check   # or: pip install "tff-core[dataform]"
+
+# Bruin
+uvx --from "tff-core[bruin]" tff check      # or: pip install "tff-core[bruin]"
 ```
 
 </details>

@@ -11,7 +11,7 @@ from tff.core.rules.base import Rule, RuleViolation
 from tff.core.utils.paths import get_layer_from_path
 
 
-from tff.core.utils.jinja import clean_jinja_for_parsing
+from tff.core.utils.jinja import clean_bruin_for_parsing, clean_jinja_for_parsing
 
 
 class EnvironmentAgnosticReferences(Rule):
@@ -40,11 +40,12 @@ class EnvironmentAgnosticReferences(Rule):
                 parsed = model.expression
             else:
                 sql = model.get_sql(prefer_file=True)
-                if sql is None:
+                if not sql or not sql.strip():
                     return None
                 try:
-                    # Strip SQLMesh MODEL block if present
+                    # Strip SQLMesh MODEL block and Bruin @bruin block if present
                     sql = re.sub(r"^MODEL\s*\(.*?\)\s*;", "", sql, flags=re.DOTALL | re.IGNORECASE).strip()
+                    sql = clean_bruin_for_parsing(sql)
                     # Clean Jinja and SQLMesh macro templates
                     sql_clean = clean_jinja_for_parsing(sql, provider=model.provider)
                     parsed = sqlglot.parse_one(sql_clean, read=model.dialect)
@@ -68,12 +69,21 @@ class EnvironmentAgnosticReferences(Rule):
                     return True
             return False
 
+        declared_deps = (
+            {dep.lower() for dep in model.depends_on}
+            if model.provider == "bruin"
+            else set()
+        )
         violations = []
 
         for table in parsed.find_all(exp.Table):
             # A table reference consists of a list of identifiers in 'parts'.
             # The last part is the table name itself. The preceding parts are database/schema prefixes.
             if len(table.parts) > 1:
+                if declared_deps:
+                    qualified_name = ".".join(p.name.lower() for p in table.parts)
+                    if qualified_name in declared_deps:
+                        continue
                 prefix_parts = table.parts[:-1]
                 for part in prefix_parts:
                     part_name = part.name

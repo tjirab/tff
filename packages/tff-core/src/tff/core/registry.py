@@ -143,7 +143,7 @@ class CheckDefinition:
     why_it_matters: str = ""
     how_to_fix: str = ""
     configuration_example: str = ""
-    providers: tuple[str, ...] = ("dbt", "sqlmesh", "dataform")
+    providers: tuple[str, ...] = ("dbt", "sqlmesh", "dataform", "bruin")
     is_fixable: bool = False
 
     @property
@@ -324,7 +324,7 @@ class CheckRegistry:
         why_it_matters: str = "",
         how_to_fix: str = "",
         configuration_example: str = "",
-        providers: tuple[str, ...] = ("dbt", "sqlmesh", "dataform"),
+        providers: tuple[str, ...] = ("dbt", "sqlmesh", "dataform", "bruin"),
         is_fixable: bool = False,
     ) -> CheckDefinition:
         """Convenience method to register a model-level Rule class."""

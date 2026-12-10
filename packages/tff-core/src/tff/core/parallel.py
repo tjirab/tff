@@ -17,7 +17,11 @@ from tff.core.ast_cache import (
     parse_sql_with_cache,
 )
 from tff.core.model import read_model_sql
-from tff.core.utils.jinja import clean_dataform_for_parsing, clean_jinja_for_parsing
+from tff.core.utils.jinja import (
+    clean_bruin_for_parsing,
+    clean_dataform_for_parsing,
+    clean_jinja_for_parsing,
+)
 
 if TYPE_CHECKING:
     import sqlglot.expressions as exp
@@ -64,8 +68,9 @@ def get_max_workers(
 
 
 def _clean_sql_for_model(sql: str, provider: str | None = None) -> str:
-    """Strip Jinja/Dataform/SQLMesh syntax noise for AST parsing."""
+    """Strip Jinja/Dataform/Bruin/SQLMesh syntax noise for AST parsing."""
     cleaned = re.sub(r"^MODEL\s*\(.*?\)\s*;", "", sql, flags=re.DOTALL | re.IGNORECASE).strip()
+    cleaned = clean_bruin_for_parsing(cleaned)
     cleaned = clean_dataform_for_parsing(cleaned)
     cleaned = clean_jinja_for_parsing(cleaned, provider=provider)
     return cleaned

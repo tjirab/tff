@@ -32,7 +32,7 @@ def get_builtin_checks() -> tuple[CheckDefinition, ...]:
             why_it_matters="Using wildcard SELECT * creates implicit coupling (Connascence of Name) between models. Upstream schema changes or column additions propagate unexpectedly downstream, breaking contracts, invalidating views, or altering model schemas.",
             how_to_fix="Explicitly list the required columns in the SELECT clause instead of using *.",
             configuration_example="rules:\n  ban_select_star:\n    enabled: true\n    skip_layers: [sources]",
-            providers=("dbt", "sqlmesh", "dataform"),
+            providers=("dbt", "sqlmesh", "dataform", "bruin"),
             is_fixable=False,
         ),
         CheckDefinition(
@@ -50,7 +50,7 @@ def get_builtin_checks() -> tuple[CheckDefinition, ...]:
             why_it_matters="Discrepancies between the file name and model name make models hard to locate, break developer expectations, and create confusion when navigating repositories.",
             how_to_fix="Rename the SQL file to match the model name or update the model configuration name to match the file stem.",
             configuration_example="rules:\n  filename_equals_modelname:\n    enabled: true",
-            providers=("dbt", "sqlmesh", "dataform"),
+            providers=("dbt", "sqlmesh", "dataform", "bruin"),
             is_fixable=True,
         ),
         CheckDefinition(
@@ -68,7 +68,7 @@ def get_builtin_checks() -> tuple[CheckDefinition, ...]:
             why_it_matters="Inconsistent column naming causes Connascence of Name across transformation pipelines, forcing downstream models and consumers to memorize variations of the same business attribute.",
             how_to_fix="Rename deprecated columns to the canonical replacement specified in the rule configuration.",
             configuration_example="rules:\n  column_names:\n    enabled: true\n    replacements:\n      api_request: api_call\n      cust_id: customer_id",
-            providers=("dbt", "sqlmesh", "dataform"),
+            providers=("dbt", "sqlmesh", "dataform", "bruin"),
             is_fixable=False,
         ),
         CheckDefinition(
@@ -86,7 +86,7 @@ def get_builtin_checks() -> tuple[CheckDefinition, ...]:
             why_it_matters="Ensures model names remain globally unique and immediately convey their domain ownership even when referenced without folder paths.",
             how_to_fix="Prefix the model file name with the name of its enclosing subdirectory (e.g. rename ad_performance.sql to marketing_ad_performance.sql).",
             configuration_example="rules:\n  mart_naming:\n    enabled: true\n    layer_name: marts\n    rule: prefix_with_subdirectory",
-            providers=("dbt", "sqlmesh", "dataform"),
+            providers=("dbt", "sqlmesh", "dataform", "bruin"),
             is_fixable=False,
         ),
         CheckDefinition(
@@ -137,7 +137,7 @@ def get_builtin_checks() -> tuple[CheckDefinition, ...]:
             why_it_matters="Type mismatches for the same conceptual attribute across models introduce Connascence of Type, risking join failures or expensive implicit type conversions.",
             how_to_fix="Cast or define the column to match the expected data type family configured for that column pattern.",
             configuration_example="rules:\n  column_types:\n    enabled: true\n    rules:\n      - name: id_is_text\n        pattern: '_id$'\n        data_type: text\n    equivalent_types:\n      text: [text, varchar]",
-            providers=("dbt", "sqlmesh", "dataform"),
+            providers=("dbt", "sqlmesh", "dataform", "bruin"),
             is_fixable=False,
         ),
         CheckDefinition(
@@ -153,7 +153,7 @@ def get_builtin_checks() -> tuple[CheckDefinition, ...]:
             why_it_matters="Models representing parallel replicas or shared dimensions must stay strictly synchronized to prevent schema drift.",
             how_to_fix="Align member model columns with the reference model schema, or declare explicit substitution mappings / exclusions.",
             configuration_example="contract_groups:\n  column_parity_groups:\n    - reference: models/core/dim_customer_ref.sql\n      exclude_columns: [created_at, updated_at]\n      members:\n        - models/core/dim_customer_replica.sql\nchecks:\n  schema_contracts:\n    enabled: true",
-            providers=("dbt", "sqlmesh", "dataform"),
+            providers=("dbt", "sqlmesh", "dataform", "bruin"),
             is_fixable=False,
         ),
         CheckDefinition(
@@ -171,7 +171,7 @@ def get_builtin_checks() -> tuple[CheckDefinition, ...]:
             why_it_matters="Joining columns with mismatching data types (e.g. VARCHAR joined to INT) causes dynamic casting overhead, disables index/partition pruning, or causes query failures.",
             how_to_fix="Cast joined columns to a compatible type family in upstream staging models, or add an explicit CAST at the join condition.",
             configuration_example="checks:\n  join_type_parity:\n    enabled: true\n    severity: error\n    skip_layers: [staging]",
-            providers=("dbt", "sqlmesh", "dataform"),
+            providers=("dbt", "sqlmesh", "dataform", "bruin"),
             is_fixable=False,
         ),
         # 3. Connascence of Position (CoP)
@@ -194,7 +194,7 @@ def get_builtin_checks() -> tuple[CheckDefinition, ...]:
             why_it_matters="Positional grouping introduces Connascence of Position (CoP). Modifying the SELECT list order unintentionally alters grouping semantics without syntax errors.",
             how_to_fix="Replace positional integers with explicit column names or aliases.",
             configuration_example="rules:\n  no_positional_group_by:\n    enabled: true\n    skip_layers: [sources]",
-            providers=("dbt", "sqlmesh", "dataform"),
+            providers=("dbt", "sqlmesh", "dataform", "bruin"),
             is_fixable=False,
         ),
         CheckDefinition(
@@ -216,7 +216,7 @@ def get_builtin_checks() -> tuple[CheckDefinition, ...]:
             why_it_matters="Positional sorting introduces Connascence of Position (CoP). Modifying the SELECT list order unintentionally alters ordering semantics without syntax errors.",
             how_to_fix="Replace positional integers with explicit column names or aliases.",
             configuration_example="rules:\n  no_positional_order_by:\n    enabled: true\n    skip_layers: [sources]",
-            providers=("dbt", "sqlmesh", "dataform"),
+            providers=("dbt", "sqlmesh", "dataform", "bruin"),
             is_fixable=False,
         ),
         CheckDefinition(
@@ -234,7 +234,7 @@ def get_builtin_checks() -> tuple[CheckDefinition, ...]:
             why_it_matters="Positional grouping introduces Connascence of Position (CoP). Modifying the SELECT list order unintentionally alters grouping and sorting semantics without syntax errors.",
             how_to_fix="Replace positional integers with explicit column names or aliases.",
             configuration_example="rules:\n  no_positional_group_by_or_order_by:\n    enabled: true\n    skip_layers: [sources]",
-            providers=("dbt", "sqlmesh", "dataform"),
+            providers=("dbt", "sqlmesh", "dataform", "bruin"),
             is_fixable=False,
         ),
         # 4. Connascence of Meaning (CoM)
@@ -253,7 +253,7 @@ def get_builtin_checks() -> tuple[CheckDefinition, ...]:
             why_it_matters="When business classification logic (such as customer status or tier) is repeated as inline CASE statements, logic updates across models become error-prone and drift apart.",
             how_to_fix="Replace inline CASE statements with the designated project macro (e.g. {{ is_premium_tier('status') }}).",
             configuration_example="rules:\n  classification_macros:\n    enabled: true\n    columns:\n      product_type: '@product_type\\b'",
-            providers=("dbt", "sqlmesh", "dataform"),
+            providers=("dbt", "sqlmesh", "dataform", "bruin"),
             is_fixable=False,
         ),
         # 5. Connascence of Algorithm (CoA)
@@ -271,7 +271,7 @@ def get_builtin_checks() -> tuple[CheckDefinition, ...]:
             why_it_matters="When transformation algorithms are duplicated across models, any future change to the business logic requires finding and updating every copy in sync. If one copy is missed, data warehouse divergence occurs silently.",
             how_to_fix="1. Lift the duplicate CTE into a shared upstream model (e.g. models/intermediate/int_users_cleaned.sql).\n2. Reference the shared model downstream using ref('int_users_cleaned').",
             configuration_example="checks:\n  duplicate_ctes:\n    enabled: true\n    min_ast_nodes: 8\n    severity: warning",
-            providers=("dbt", "sqlmesh", "dataform"),
+            providers=("dbt", "sqlmesh", "dataform", "bruin"),
             is_fixable=False,
         ),
         # 6. Connascence of Value (CoV)
@@ -289,7 +289,7 @@ def get_builtin_checks() -> tuple[CheckDefinition, ...]:
             why_it_matters="When multiple models share hardcoded business constants, changing the value in one place requires synchronized updates across all models, leading to silent discrepancies if any are missed.",
             how_to_fix="1. Evaluate the value in an upstream staging model and expose a boolean flag.\n2. Encapsulate into a macro or project variable.\n3. Create a seed mapping table for multi-attribute lookups.",
             configuration_example="checks:\n  connascence_of_value:\n    enabled: true\n    min_occurrences: 2\n    min_length: 3\n    ignored_values: ['0', '1', '']",
-            providers=("dbt", "sqlmesh", "dataform"),
+            providers=("dbt", "sqlmesh", "dataform", "bruin"),
             is_fixable=False,
         ),
         # 7. Dynamic Coupling & DAG Structure
@@ -306,7 +306,7 @@ def get_builtin_checks() -> tuple[CheckDefinition, ...]:
             why_it_matters="Cyclic or reverse dependencies between architectural layers break DAG order, increase blast radius, and undermine pipeline modularity.",
             how_to_fix="Move shared logic or models to an upstream intermediate or core layer, or reorganize models to respect layer hierarchy.",
             configuration_example="layers:\n  order: [staging, core, marts]\nchecks:\n  layer_integrity:\n    enabled: true",
-            providers=("dbt", "sqlmesh", "dataform"),
+            providers=("dbt", "sqlmesh", "dataform", "bruin"),
             is_fixable=False,
         ),
         CheckDefinition(
@@ -322,7 +322,7 @@ def get_builtin_checks() -> tuple[CheckDefinition, ...]:
             why_it_matters="Prevents unauthorized cross-domain dependencies (e.g. public models depending on PII models or marketing depending on unapproved finance tables).",
             how_to_fix="Remove the prohibited dependency, refactor to access an approved intermediate abstraction, or add a documented exception.",
             configuration_example="exclusions:\n  - source_layer: core\n    target_layer: derived\nchecks:\n  custom_exclusions:\n    enabled: true",
-            providers=("dbt", "sqlmesh", "dataform"),
+            providers=("dbt", "sqlmesh", "dataform", "bruin"),
             is_fixable=False,
         ),
         CheckDefinition(
@@ -338,7 +338,7 @@ def get_builtin_checks() -> tuple[CheckDefinition, ...]:
             why_it_matters="Hub models with high fan-out carry immense blast radius when modified, while high fan-in models are brittle and prone to cascading upstream failures.",
             how_to_fix="Decompose monolithic models into smaller, focused transformation stages to balance fan-in and fan-out across the DAG.",
             configuration_example="checks:\n  dependency_graph:\n    enabled: true\n    fan_out_warn: 15\n    fan_out_fail: 25\n    fan_in_warn: 10",
-            providers=("dbt", "sqlmesh", "dataform"),
+            providers=("dbt", "sqlmesh", "dataform", "bruin"),
             is_fixable=False,
         ),
         CheckDefinition(
@@ -354,7 +354,7 @@ def get_builtin_checks() -> tuple[CheckDefinition, ...]:
             why_it_matters="Deeply nested view chains degrade query performance, increase warehouse compute costs, and complicate query debugging.",
             how_to_fix="Materialize key intermediate or hub models as table or incremental to break the view chain.",
             configuration_example="checks:\n  materialization_depth:\n    enabled: true\n    max_depth_warn: 3\n    max_depth_fail: 5",
-            providers=("dbt", "sqlmesh", "dataform"),
+            providers=("dbt", "sqlmesh", "dataform", "bruin"),
             is_fixable=False,
         ),
         CheckDefinition(
@@ -374,7 +374,7 @@ def get_builtin_checks() -> tuple[CheckDefinition, ...]:
             why_it_matters="Hardcoding environment names prevents running models in development, testing, or isolated staging environments without manual code edits.",
             how_to_fix="Use relative model references (ref(...) or source(...)) so table locations resolve dynamically per environment.",
             configuration_example="rules:\n  environment_agnostic_references:\n    enabled: true\n    banned_environments: [prod, dev, staging, uat, qa]",
-            providers=("dbt", "sqlmesh", "dataform"),
+            providers=("dbt", "sqlmesh", "dataform", "bruin"),
             is_fixable=False,
         ),
         # 8. Quality & Metadata (Non-Connascence)
@@ -395,7 +395,7 @@ def get_builtin_checks() -> tuple[CheckDefinition, ...]:
             why_it_matters="Unowned models lead to data pipeline abandonment, untracked bugs, and unclear escalation paths during data quality incidents.",
             how_to_fix="Assign an owner to the model in schema.yml or model config.",
             configuration_example="rules:\n  metadata:\n    enabled: true\n    owner: true",
-            providers=("dbt", "sqlmesh", "dataform"),
+            providers=("dbt", "sqlmesh", "dataform", "bruin"),
             is_fixable=False,
         ),
         CheckDefinition(
@@ -415,7 +415,7 @@ def get_builtin_checks() -> tuple[CheckDefinition, ...]:
             why_it_matters="Undocumented models create knowledge silos, slow down team onboarding, and make data discovery difficult.",
             how_to_fix="Add a clear description explaining the model's purpose and business context.",
             configuration_example="rules:\n  metadata:\n    enabled: true\n    description: true",
-            providers=("dbt", "sqlmesh", "dataform"),
+            providers=("dbt", "sqlmesh", "dataform", "bruin"),
             is_fixable=False,
         ),
         CheckDefinition(
@@ -435,7 +435,7 @@ def get_builtin_checks() -> tuple[CheckDefinition, ...]:
             why_it_matters="Without documented grains, downstream users cannot verify uniqueness, leading to unexpected duplicates in fan-out joins.",
             how_to_fix="Define the model grain column(s) in model metadata or configuration.",
             configuration_example="rules:\n  metadata:\n    enabled: true\n    grain: true",
-            providers=("dbt", "sqlmesh", "dataform"),
+            providers=("dbt", "sqlmesh", "dataform", "bruin"),
             is_fixable=False,
         ),
         CheckDefinition(
@@ -455,7 +455,7 @@ def get_builtin_checks() -> tuple[CheckDefinition, ...]:
             why_it_matters="Unexpected NULL values in key columns cause silent row drops in inner joins or incorrect metric calculations.",
             how_to_fix="Add a not_null test (dbt) or audit (SQLMesh) to the model primary keys.",
             configuration_example="rules:\n  metadata:\n    enabled: true\n    not_null: true",
-            providers=("dbt", "sqlmesh", "dataform"),
+            providers=("dbt", "sqlmesh", "dataform", "bruin"),
             is_fixable=False,
         ),
         CheckDefinition(
@@ -475,7 +475,7 @@ def get_builtin_checks() -> tuple[CheckDefinition, ...]:
             why_it_matters="Duplicate records in dimension or mart tables cause fan-out errors when joined, inflating downstream aggregations.",
             how_to_fix="Add a unique test (dbt) or unique_values audit (SQLMesh) on the primary key column(s).",
             configuration_example="rules:\n  metadata:\n    enabled: true\n    unique_values: true",
-            providers=("dbt", "sqlmesh", "dataform"),
+            providers=("dbt", "sqlmesh", "dataform", "bruin"),
             is_fixable=False,
         ),
         CheckDefinition(
@@ -491,7 +491,7 @@ def get_builtin_checks() -> tuple[CheckDefinition, ...]:
             why_it_matters="Untested models risk deploying broken data to production dashboards without detection.",
             how_to_fix="Configure appropriate audits or tests for the model.",
             configuration_example="rules:\n  metadata:\n    enabled: true",
-            providers=("dbt", "sqlmesh", "dataform"),
+            providers=("dbt", "sqlmesh", "dataform", "bruin"),
             is_fixable=False,
         ),
         CheckDefinition(
@@ -511,7 +511,7 @@ def get_builtin_checks() -> tuple[CheckDefinition, ...]:
             why_it_matters="Missing or non-standard table metadata degrades data catalog discovery, ownership tracking, and governance compliance.",
             how_to_fix="Add the required metadata attribute(s) to the model's configuration block or schema definition.",
             configuration_example="rules:\n  metadata:\n    enabled: true\n    table:\n      priority: true",
-            providers=("dbt", "sqlmesh", "dataform"),
+            providers=("dbt", "sqlmesh", "dataform", "bruin"),
             is_fixable=False,
         ),
         CheckDefinition(
@@ -531,7 +531,7 @@ def get_builtin_checks() -> tuple[CheckDefinition, ...]:
             why_it_matters="Unclassified or untagged columns can lead to privacy leaks, regulatory non-compliance, and untracked sensitive data.",
             how_to_fix="Add the required metadata attribute or tag to each column definition in your model schema.",
             configuration_example="rules:\n  metadata:\n    enabled: true\n    column:\n      tag:\n        allowed_values: ['pii', 'not_pii']",
-            providers=("dbt", "sqlmesh", "dataform"),
+            providers=("dbt", "sqlmesh", "dataform", "bruin"),
             is_fixable=False,
         ),
         CheckDefinition(
@@ -549,7 +549,7 @@ def get_builtin_checks() -> tuple[CheckDefinition, ...]:
             why_it_matters="Excessively complex SQL queries are difficult to test, review, and maintain, and frequently hide logical bugs and performance regressions.",
             how_to_fix="Refactor large queries by splitting them into smaller modular staging or intermediate models, and extract inline subqueries into CTEs.",
             configuration_example="rules:\n  sql_complexity:\n    enabled: true\n    thresholds:\n      decision_points: [15, 25]\n      cte_count: [8, 12]\n      join_count: [8, 12]\n      line_count: [250, 400]",
-            providers=("dbt", "sqlmesh", "dataform"),
+            providers=("dbt", "sqlmesh", "dataform", "bruin"),
             is_fixable=False,
         ),
         CheckDefinition(
@@ -567,7 +567,7 @@ def get_builtin_checks() -> tuple[CheckDefinition, ...]:
             why_it_matters="Inline subqueries obscure transformation logic, complicate debugging, and hinder query modularity and reusability.",
             how_to_fix="Refactor inline subqueries into named CTEs or extract them into dedicated upstream intermediate models.",
             configuration_example="rules:\n  no_subqueries:\n    enabled: true\n    skip_layers: [sources]",
-            providers=("dbt", "sqlmesh", "dataform"),
+            providers=("dbt", "sqlmesh", "dataform", "bruin"),
             is_fixable=False,
         ),
     )

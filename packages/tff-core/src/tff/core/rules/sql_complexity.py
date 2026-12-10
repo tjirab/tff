@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from tff.core.report import Severity
 
 MODEL_BLOCK_PATTERN = re.compile(r"^MODEL\s*\(.*?\)\s*;", re.DOTALL | re.IGNORECASE)
+BRUIN_BLOCK_PATTERN = re.compile(r"/\*\s*@bruin\b.*?@bruin\s*\*/", re.DOTALL)
 
 
 @dataclass
@@ -99,7 +100,8 @@ class ComplexityInspection:
 
 
 def strip_model_block(sql: str) -> str:
-    return MODEL_BLOCK_PATTERN.sub("", sql).strip()
+    stripped = MODEL_BLOCK_PATTERN.sub("", sql)
+    return BRUIN_BLOCK_PATTERN.sub("", stripped).strip()
 
 
 def _extract_node_line_col(node: exp.Expr) -> tuple[int | None, int | None]:
@@ -583,7 +585,7 @@ class SqlComplexity(Rule):
             return None
 
         sql = model.get_sql()
-        if sql is None:
+        if not sql or not sql.strip():
             return None
 
         metrics = analyze_sql(sql, dialect=model.dialect, parsed=model.ast)

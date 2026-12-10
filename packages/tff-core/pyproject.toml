@@ -28,6 +28,7 @@ sqlmesh = [
 ]
 dbt = []
 dataform = []
+bruin = []
 
 [project.scripts]
 tff = "tff.core.cli:main"
