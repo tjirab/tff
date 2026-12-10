@@ -36,7 +36,7 @@ For enterprise DAGs consisting of hundreds or thousands of transformation models
 
 ```yaml
 # Root configuration options:
-provider: dbt           # Optional: explicitly set pipeline provider (dbt, sqlmesh, dataform)
+provider: dbt           # Optional: explicitly set pipeline provider (dbt, sqlmesh, dataform, bruin)
 workers: 4              # Optional: number of worker processes (default: auto, capped at CPU count)
 chunk_size: 10          # Optional: chunk size of models per thread worker (default: dynamic or TFF_CHUNK_SIZE)
 cache_ast: true         # Optional: toggle persistent AST caching (default: true)
