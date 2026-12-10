@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, replace
 from functools import lru_cache
-from typing import TYPE_CHECKING, Any, Callable, Literal
+from typing import TYPE_CHECKING, Any, Callable, Literal, Sequence
 
 logger = logging.getLogger(__name__)
 
@@ -409,13 +409,23 @@ class CheckRegistry:
 
     def load_plugins(
         self,
-        plugins: list[str | Path],
+        plugins: Sequence[str | Path],
         project_root: Path | None = None,
+        *,
+        safe_mode: bool | None = None,
     ) -> list[CheckDefinition]:
-        """Load external rule/adapter plugins from file paths or module names."""
+        """Load external rule/adapter plugins from file paths or module names.
+
+        Raises TffConfigError when safe mode is active and ``plugins`` is non-empty.
+        """
         from tff.core.plugins import load_plugins
 
-        return load_plugins(plugins, project_root=project_root, registry=self)
+        return load_plugins(
+            plugins,
+            project_root=project_root,
+            registry=self,
+            safe_mode=safe_mode,
+        )
 
 
     def get(self, name_or_alias: str) -> CheckDefinition | None:
