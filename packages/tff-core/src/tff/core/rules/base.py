@@ -35,12 +35,12 @@ def extract_ast_span(node: t.Any) -> tuple[int | None, int | None, int | None, i
         end_line = meta["end_line"] if isinstance(meta.get("end_line"), int) else line
         start_off, end_off = meta.get("start"), meta.get("end")
         width = (
-            (end_off - start_off)
+            max(0, end_off - start_off)
             if isinstance(start_off, int) and isinstance(end_off, int)
             else 0
         )
-        start_pos = (line, col)
-        end_pos = (end_line, col + max(0, width) + 1)
+        start_pos = (line, max(1, col - width))
+        end_pos = (end_line, col + 1)
         if best_start is None or start_pos < best_start:
             best_start = start_pos
         if best_end is None or end_pos > best_end:

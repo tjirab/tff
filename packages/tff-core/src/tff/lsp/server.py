@@ -6,6 +6,7 @@ import importlib.metadata
 import json
 import logging
 import sys
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, BinaryIO, Callable
 from urllib.parse import unquote, urlparse
@@ -60,6 +61,19 @@ def finding_to_lsp_diagnostic(finding: LintFinding) -> dict[str, Any]:
     }
 
 
+def _resolve_finding_uri(path_str: str, project_root: Path) -> str:
+    """Resolve a finding's relative or absolute path into a canonical ``file://`` URI."""
+    p = Path(path_str)
+    resolved = p.resolve() if p.is_absolute() else (project_root / p).resolve()
+    return resolved.as_uri()
+
+
+def _is_dag_check(check_name: str) -> bool:
+    """Return True when ``check_name`` identifies a DAG-scoped architectural check."""
+    c_def = registry.get(check_name)
+    return c_def is not None and c_def.scope == "dag"
+
+
 def group_findings_by_uri(
     findings: list[LintFinding],
     project_root: Path,
@@ -69,9 +83,7 @@ def group_findings_by_uri(
     for finding in findings:
         if not finding.path:
             continue
-        p = Path(finding.path)
-        resolved = p.resolve() if p.is_absolute() else (project_root / p).resolve()
-        uri = resolved.as_uri()
+        uri = _resolve_finding_uri(finding.path, project_root)
         grouped.setdefault(uri, []).append(finding_to_lsp_diagnostic(finding))
     return grouped
 
@@ -161,22 +173,48 @@ class TffLanguageServer:
         sql_text: str,
         provider: str | None,
         config: FitnessFunctionsConfig,
+        base_model: ModelRepresentation | None = None,
     ) -> list[LintFinding]:
-        dialect = str(getattr(config, "dialect", None) or "duckdb")
-        model = ModelRepresentation(
-            name=file_path.stem,
-            path=str(file_path),
-            dialect=dialect,
-            raw_code=sql_text,
-            query=sql_text,
-            provider=provider or "dbt",
-        )
+        if base_model is not None:
+            model = replace(
+                base_model,
+                raw_code=sql_text,
+                query=sql_text,
+                expression=None,
+                _raw_ast=None,
+                _ast_parse_attempted=False,
+            )
+        else:
+            dialect = str(getattr(config, "dialect", None) or "duckdb")
+            model = ModelRepresentation(
+                name=file_path.stem,
+                path=str(file_path),
+                dialect=dialect,
+                raw_code=sql_text,
+                query=sql_text,
+                provider=provider or "dbt",
+            )
         models = {model.name: model}
         findings: list[LintFinding] = []
         for rule_def in registry.model_rules():
             if rule_def.is_enabled(config, provider=provider or "dbt"):
                 findings.extend(rule_def.run(models, config=config))
         return findings
+
+    def _find_loaded_model(
+        self,
+        adapter: Any,
+        project_root: Path,
+        resolved_uri: str,
+    ) -> ModelRepresentation | None:
+        try:
+            loaded_models = adapter.load_models(project_root=project_root)
+        except Exception:
+            return None
+        for model in loaded_models.values():
+            if model.path and _resolve_finding_uri(model.path, project_root) == resolved_uri:
+                return model
+        return None
 
     def diagnose_uri(self, uri: str, sql_text: str | None = None) -> list[dict[str, Any]]:
         """Run ``tff`` diagnostics for ``uri`` (using unsaved ``sql_text`` if provided)."""
@@ -191,6 +229,7 @@ class TffLanguageServer:
             self._open_buffers[uri] = sql_text
 
         findings: list[LintFinding] = []
+        adapter: Any = None
         ran_adapter = False
         if provider is not None:
             with safe_mode_env(is_safe_mode(self.safe_mode)):
@@ -205,17 +244,31 @@ class TffLanguageServer:
         resolved_uri = file_path.as_uri()
         diags = grouped.get(resolved_uri, [])
 
-        # Refresh diagnostics when editing an unsaved buffer or without a compiled project
+        # Always evaluate unsaved editor buffer for uri (merging project DAG findings)
         active_sql = sql_text if sql_text is not None else self._open_buffers.get(uri)
-        if active_sql is not None and not ran_adapter:
-            buffer_findings = self._lint_unsaved_sql(file_path, active_sql, provider, config)
-            diags = [finding_to_lsp_diagnostic(f) for f in buffer_findings]
+        if active_sql is not None:
+            base_model = (
+                self._find_loaded_model(adapter, root, resolved_uri)
+                if ran_adapter and adapter is not None
+                else None
+            )
+            dag_findings = [
+                f
+                for f in findings
+                if f.path
+                and _resolve_finding_uri(f.path, root) == resolved_uri
+                and _is_dag_check(f.check)
+            ]
+            buffer_findings = self._lint_unsaved_sql(
+                file_path, active_sql, provider, config, base_model=base_model
+            )
+            diags = [finding_to_lsp_diagnostic(f) for f in (dag_findings + buffer_findings)]
 
         for stale_uri in list(self._published_uris):
             if stale_uri != resolved_uri and stale_uri not in grouped and stale_uri not in self._open_buffers:
                 self.publish_diagnostics(stale_uri, [])
         for target_uri, target_diags in grouped.items():
-            if target_uri != resolved_uri:
+            if target_uri != resolved_uri and target_uri not in self._open_buffers:
                 self.publish_diagnostics(target_uri, target_diags)
         self.publish_diagnostics(uri, diags)
         return diags

@@ -32,7 +32,7 @@ def test_extract_ast_span_and_rule_check_spans() -> None:
     assert extract_ast_span(None) == (None, None, None, None)
 
     class _DummyMeta:
-        meta = {"line": 3, "col": 5, "start": 10, "end": 12}
+        meta = {"line": 3, "col": 7, "start": 10, "end": 12}
 
     assert extract_ast_span(_DummyMeta()) == (3, 5, 3, 8)
     assert extract_ast_span(object()) == (None, None, None, None)
@@ -86,8 +86,9 @@ def test_extract_ast_span_and_rule_check_spans() -> None:
         cfg,
     )
     assert len(join_findings) == 2
-    assert all(f.line == 4 for f in join_findings)
-    assert all(f.col is not None for f in join_findings)
+    by_model = {f.model: f for f in join_findings}
+    assert (by_model["mart_join"].line, by_model["mart_join"].col, by_model["mart_join"].end_line, by_model["mart_join"].end_col) == (4, 6, 4, 27)
+    assert (by_model["mart_using"].line, by_model["mart_using"].col, by_model["mart_using"].end_line, by_model["mart_using"].end_col) == (4, 10, 4, 17)
 
     cte_sql_a = (
         "WITH shared_cte AS (\n"
@@ -115,8 +116,8 @@ def test_extract_ast_span_and_rule_check_spans() -> None:
     }
     dup_findings = collect_duplicate_cte_findings(dup_models, cfg)
     assert len(dup_findings) == 2
-    lines = {f.model: f.line for f in dup_findings}
-    assert lines == {"m1": 1, "m2": 2}
+    dup_spans = {f.model: (f.line, f.col, f.end_line, f.end_col) for f in dup_findings}
+    assert dup_spans == {"m1": (1, 6, 2, 100), "m2": (2, 6, 3, 100)}
 
 
 @pytest.mark.parametrize(
@@ -192,12 +193,15 @@ def test_lsp_framing_and_lifecycle(tmp_path: Path) -> None:
     assert read_lsp_message(io.BytesIO(b"Content-Length: 0\r\n\r\n")) is None
     assert read_lsp_message(io.BytesIO(b"Content-Length: 50\r\n\r\nabc")) is None
 
-    # 2. Full stdio session via serve_stdio on real dbt project + standalone SQL edits
+    # 2. Full stdio session via serve_stdio on real dbt project + live didChange
+    stg_customers = (dbt_proj / "models/staging/stg_customers.sql").resolve()
+    dim_customers = (dbt_proj / "models/marts/marketing/dim_customers.sql").resolve()
     standalone = tmp_path / "scratch.sql"
     standalone.write_text("SELECT * FROM raw_table", encoding="utf-8")
     messages = [
         {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"rootUri": dbt_proj.as_uri()}},
         {"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": target_uri, "text": target_sql.read_text(encoding="utf-8")}}},
+        {"jsonrpc": "2.0", "method": "textDocument/didChange", "params": {"textDocument": {"uri": dim_customers.as_uri()}, "contentChanges": [{"text": "SELECT * FROM raw_orders"}]}},
         {"jsonrpc": "2.0", "method": "textDocument/didSave", "params": {"textDocument": {"uri": target_uri}}},
         {"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": (tmp_path / "notes.txt").as_uri(), "text": "ignored"}}},
         {"jsonrpc": "2.0", "method": "textDocument/didChange", "params": {"textDocument": {"uri": standalone.as_uri()}, "contentChanges": [{"text": "SELECT * FROM raw_table"}]}},
@@ -224,10 +228,42 @@ def test_lsp_framing_and_lifecycle(tmp_path: Path) -> None:
     assert any(r.get("id") == 2 and r.get("result") is None for r in responses)
     diag_uris = [r["params"]["uri"] for r in responses if r.get("method") == "textDocument/publishDiagnostics"]
     assert target_uri in diag_uris
+    dim_change_diags = [
+        r["params"]["diagnostics"]
+        for r in responses
+        if r.get("method") == "textDocument/publishDiagnostics" and r["params"]["uri"] == dim_customers.as_uri()
+    ][-1]
+    assert {d["code"] for d in dim_change_diags} >= {"banselectstar", "martmodelnamingconvention"}
 
-    # 3. EOF exits serve_stdio cleanly & unknown/broken projects fall back to buffer linting
+    # 3. Direct unsaved buffer diagnostics inside dbt project & fallback when adapter fails
     assert serve_stdio(stdin=io.BytesIO(b""), stdout=io.BytesIO()) == 0
     emitted: list[dict] = []
+    dbt_server = TffLanguageServer(project_root=dbt_proj, writer=emitted.append)
+    stg_diags = dbt_server.diagnose_uri(stg_customers.as_uri(), sql_text="SELECT * FROM raw_orders")
+    stg_codes = {d["code"] for d in stg_diags}
+    assert {"banselectstar", "nomissingnotnull", "nomissinguniquevalues"} <= stg_codes
+    with patch("tff.dbt.adapter.DBTAdapter.load_models", side_effect=RuntimeError("boom")):
+        fallback_diags = dbt_server.diagnose_uri(stg_customers.as_uri(), sql_text="SELECT * FROM raw_orders")
+        assert any(d["code"] == "banselectstar" for d in fallback_diags)
+    with patch(
+        "tff.dbt.adapter.DBTAdapter.run_checks",
+        return_value=(
+            [_make_finding(check="join_type_parity", severity="error", model="stg_customers", path="models/staging/stg_customers.sql", message="type mismatch")],
+            1,
+            ["join_type_parity"],
+        ),
+    ):
+        merged_diags = dbt_server.diagnose_uri(stg_customers.as_uri(), sql_text="SELECT * FROM raw_orders")
+        assert {d["code"] for d in merged_diags} >= {"join_type_parity", "banselectstar"}
+
+    fake_other = (dbt_proj / "models/fake.sql").resolve().as_uri()
+    dbt_server._published_uris.add(fake_other)
+    dbt_server.diagnose_uri(target_uri, sql_text=None)
+    assert any(
+        p.get("params", {}).get("uri") == fake_other and p["params"]["diagnostics"] == []
+        for p in emitted
+    )
+
     empty_server = TffLanguageServer(project_root=tmp_path, writer=emitted.append)
     empty_diags = empty_server.diagnose_uri(standalone.as_uri(), sql_text="SELECT * FROM tbl")
     assert any(d["code"] == "banselectstar" for d in empty_diags)
@@ -236,15 +272,6 @@ def test_lsp_framing_and_lifecycle(tmp_path: Path) -> None:
     (tmp_path / "dbt_project.yml").write_text("name: broken_proj\n", encoding="utf-8")
     unsaved_diags = empty_server.diagnose_uri(standalone.as_uri(), sql_text="SELECT * FROM tbl")
     assert any(d["code"] == "banselectstar" for d in unsaved_diags)
-    # Trigger stale diagnostic clearing branch when another URI drops out of adapter results
-    fake_other = (dbt_proj / "models/fake.sql").resolve().as_uri()
-    dbt_server = TffLanguageServer(project_root=dbt_proj, writer=emitted.append)
-    dbt_server._published_uris.add(fake_other)
-    dbt_server.diagnose_uri(target_uri, sql_text=None)
-    assert any(
-        p.get("params", {}).get("uri") == fake_other and p["params"]["diagnostics"] == []
-        for p in emitted
-    )
 
     with patch("tff.lsp.server.serve_stdio", return_value=0) as mock_serve:
         rc = main(["lsp", "--stdio", "--project", str(tmp_path), "--safe-mode"])
