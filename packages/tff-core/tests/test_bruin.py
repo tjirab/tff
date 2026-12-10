@@ -814,3 +814,37 @@ def test_bruin_filename_skips_asset_entrypoint_and_cov_skips_jinja_placeholder()
     messages = [f.message for f in findings]
     assert not any("__jinja_var__" in msg for msg in messages)
     assert any("yellow_cab" in msg for msg in messages)
+
+
+@pytest.mark.parametrize(
+    ("asset_override", "expected_query", "expect_warning"),
+    [
+        ({"definition_file": {"path": "../outside.sql"}}, "", True),
+        ({"executable_file": {"path": "{outside}"}}, "", True),
+        ({"path": "assets/link.sql"}, "", True),
+        ({"name": "../../outside"}, "", True),
+        ({"path": "assets/inside.sql"}, "SELECT 1 AS ok", False),
+        ({"executable_file": {"path": "../outside.sql", "content": "SELECT 42"}}, "SELECT 42", False),
+    ],
+)
+def test_parse_pipeline_json_bounds_disk_reads(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    asset_override: dict,
+    expected_query: str,
+    expect_warning: bool,
+) -> None:
+    project_root = tmp_path / "project"
+    outside_sql = _write_file(tmp_path / "outside.sql", "SELECT 99 AS secret\n")
+    _write_file(project_root / "assets" / "inside.sql", "SELECT 1 AS ok\n")
+    (project_root / "assets" / "link.sql").symlink_to(outside_sql)
+
+    asset = {"name": "mart.test", "type": "duckdb.sql", **asset_override}
+    if "executable_file" in asset and asset["executable_file"]["path"] == "{outside}":
+        asset["executable_file"] = {"path": str(outside_sql)}
+
+    with caplog.at_level("WARNING", logger="tff.bruin.manifest"):
+        models = _parse_pipeline_json({"assets": [asset]}, project_root)
+
+    assert models[asset["name"]].query == expected_query
+    assert any("outside project root" in r.message for r in caplog.records) is expect_warning
