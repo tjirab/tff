@@ -325,6 +325,8 @@ def _run_static_model_rules(
     rule_findings: list[LintFinding] = []
     if checks is None or any(normalize_check_name(c) in ("sqlmesh", "rules") for c in checks):
         for rule_def in registry.model_rules():
+            if not rule_def.is_enabled(config, provider="sqlmesh"):
+                continue
             rule_findings.extend(
                 rule_def.run(
                     mapped_models,

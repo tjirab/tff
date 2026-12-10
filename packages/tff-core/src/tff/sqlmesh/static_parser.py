@@ -129,6 +129,18 @@ def _load_sqlmesh_yaml_config(root: Path) -> dict[str, Any]:
     return {}
 
 
+def _skip_sql_comment(text: str, i: int) -> int | None:
+    """If a SQL line or block comment starts at ``i``, return index right after it."""
+    n = len(text)
+    if text[i] == "-" and i + 1 < n and text[i + 1] == "-":
+        nl = text.find("\n", i)
+        return n if nl == -1 else nl + 1
+    if text[i] == "/" and i + 1 < n and text[i + 1] == "*":
+        end_c = text.find("*/", i + 2)
+        return n if end_c == -1 else end_c + 2
+    return None
+
+
 def _find_closing_paren(text: str, open_idx: int) -> int | None:
     """Return index of the matching ``)`` for ``text[open_idx]``, skipping SQL quotes/comments."""
     depth = 0
@@ -147,13 +159,8 @@ def _find_closing_paren(text: str, open_idx: int) -> int | None:
         elif in_double:
             if ch == '"':
                 in_double = False
-        elif ch == "-" and i + 1 < n and text[i + 1] == "-":
-            nl = text.find("\n", i)
-            i = n if nl == -1 else nl + 1
-            continue
-        elif ch == "/" and i + 1 < n and text[i + 1] == "*":
-            end_c = text.find("*/", i + 2)
-            i = n if end_c == -1 else end_c + 2
+        elif (comment_end := _skip_sql_comment(text, i)) is not None:
+            i = comment_end
             continue
         elif ch == "'":
             in_single = True
@@ -170,7 +177,7 @@ def _find_closing_paren(text: str, open_idx: int) -> int | None:
 
 
 def _split_top_level_commas(text: str) -> list[str]:
-    """Split ``text`` on commas at parenthesis/bracket depth 0, respecting quotes."""
+    """Split ``text`` on commas at parenthesis/bracket depth 0, respecting quotes and comments."""
     parts: list[str] = []
     current: list[str] = []
     paren_depth = 0
@@ -193,6 +200,10 @@ def _split_top_level_commas(text: str) -> list[str]:
             current.append(ch)
             if ch == '"':
                 in_double = False
+        elif (comment_end := _skip_sql_comment(text, i)) is not None:
+            current.append(" ")
+            i = comment_end
+            continue
         elif ch == "'":
             in_single = True
             current.append(ch)
@@ -287,15 +298,9 @@ def extract_model_block(sql_text: str) -> tuple[dict[str, str], str]:
 
     props: dict[str, str] = {}
     for entry in _split_top_level_commas(block_body):
-        cleaned_entry = re.sub(
-            r"^(?:\s*--[^\n]*(?:\n|$)|\s*/\*.*?\*/)+\s*",
-            "",
-            entry,
-            flags=re.DOTALL,
-        )
         prop_match = re.match(
             r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?:=|:)?\s*(.+?)\s*$",
-            cleaned_entry,
+            entry,
             flags=re.DOTALL,
         )
         if prop_match:
@@ -371,8 +376,9 @@ def _parse_single_model_file(
     dialect = _strip_quotes(props["dialect"]).lower() if "dialect" in props else default_dialect
 
     kind_raw = props.get("kind", "FULL").upper()
-    kind_head = kind_raw.split("(", 1)[0].strip().split()[0]
-    is_symbolic = kind_head == "EMBEDDED"
+    kind_prefix = kind_raw.split("(", 1)[0].strip()
+    kind_head = kind_prefix.split()[0] if kind_prefix else "FULL"
+    is_symbolic = kind_head in ("EMBEDDED", "EXTERNAL")
     is_external = kind_head == "EXTERNAL"
     materialized = "view" if kind_head == "VIEW" else "table"
 

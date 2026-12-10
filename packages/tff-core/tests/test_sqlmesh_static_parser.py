@@ -121,13 +121,13 @@ def test_load_sqlmesh_yaml_config_handles_valid_and_invalid_yaml(tmp_path: Path)
         (
             "MODEL (\n"
             "  name analytics.orders,\n"
-            "  -- ignore (comment)\n"
-            "  /* block ) comment */\n"
-            "  owner 'rev''ops',\n"
-            "  description \"Orders ) model\"\n"
+            "  -- ignore 'quotes', (parens), and commas,\n"
+            "  /* block ), 'quote', [bracket] comment */\n"
+            "  owner 'rev''ops' -- trailing comment,\n"
+            "  , description \"Orders ) -- model\" -- final trailing comment\n"
             ");\n"
             "SELECT 1;",
-            {"name": "analytics.orders", "owner": "'rev''ops'", "description": '"Orders ) model"'},
+            {"name": "analytics.orders", "owner": "'rev''ops'", "description": '"Orders ) -- model"'},
             "SELECT 1",
         ),
         (
@@ -217,6 +217,11 @@ def test_parse_single_model_file_kinds_and_empty(tmp_path: Path) -> None:
     ext_rep = _parse_single_model_file(ext_file, "duckdb")
     assert ext_rep is not None and ext_rep.is_symbolic is True
 
+    empty_kind_file = tmp_path / "empty_kind.sql"
+    empty_kind_file.write_text("MODEL (name raw.ek, kind ()); SELECT 1 AS id;", encoding="utf-8")
+    ek_rep = _parse_single_model_file(empty_kind_file, "duckdb")
+    assert ek_rep is not None and ek_rep.is_symbolic is False and ek_rep.materialized == "table"
+
 
 def test_static_sqlmesh_adapter_and_runner_end_to_end(tmp_path: Path) -> None:
     proj_a = tmp_path / "proj_a"
@@ -227,12 +232,12 @@ def test_static_sqlmesh_adapter_and_runner_end_to_end(tmp_path: Path) -> None:
     (proj_a / "config.yaml").write_text("model_defaults:\n  dialect: duckdb\n", encoding="utf-8")
     (models_dir / "mart_users.sql").write_text(
         "MODEL (\n  name analytics.mart_users,\n  kind FULL\n);\n"
-        "WITH cte AS (SELECT id FROM analytics.src_users) SELECT * FROM cte;\n",
+        "WITH cte AS (SELECT id FROM analytics.src_users) SELECT * FROM cte GROUP BY 1 ORDER BY 1;\n",
         encoding="utf-8",
     )
     (proj_a / "models" / "src_users.sql").write_text(
         "MODEL (\n  name analytics.src_users,\n  kind EXTERNAL,\n  owner 'data',\n  description 'src',\n  grain id\n);\n"
-        "SELECT 1 AS id;\n",
+        "SELECT * FROM raw.users;\n",
         encoding="utf-8",
     )
 
@@ -245,6 +250,7 @@ def test_static_sqlmesh_adapter_and_runner_end_to_end(tmp_path: Path) -> None:
         assert "analytics.mart_users" in models
         assert "analytics.src_users" in models
         assert models["analytics.src_users"].is_external is True
+        assert models["analytics.src_users"].is_symbolic is True
 
         adapter = get_adapter("sqlmesh")
         loaded = adapter.load_models(proj_a, dialect="duckdb")
@@ -252,14 +258,20 @@ def test_static_sqlmesh_adapter_and_runner_end_to_end(tmp_path: Path) -> None:
 
         cfg = FitnessFunctionsConfig()
         all_findings, checked, _ = adapter.run_checks(proj_a, cfg, dialect="duckdb")
-        assert checked == 2
-        assert any(f.check == "banselectstar" for f in all_findings)
+        # EXTERNAL model is symbolic, so only non-symbolic models are checked
+        assert checked == 1
+        assert any(f.check == "banselectstar" and f.model == "analytics.mart_users" for f in all_findings)
+        assert not any(f.check == "banselectstar" and f.model == "analytics.src_users" for f in all_findings)
+        finding_checks = [f.check for f in all_findings]
+        assert "nopositionalgroupby" in finding_checks
+        assert "nopositionalorderby" in finding_checks
+        assert "nopositionalgroupbyororderby" not in finding_checks
 
         sqlmesh_findings, checked_sel, sel_names = adapter.run_checks(
             proj_a, cfg, checks=["sqlmesh"]
         )
         assert sel_names == ["sqlmesh"]
-        assert checked_sel == 2
+        assert checked_sel == 1
         assert any(f.check == "banselectstar" for f in sqlmesh_findings)
 
         rule_findings, _, _ = adapter.run_checks(
