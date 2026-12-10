@@ -12,6 +12,7 @@ from tff.core.report import LintFinding
 from tff.core.utils.paths import model_path_relative, get_layer_from_path
 
 COV_DOCS_URL = "https://tff.readthedocs.io/en/latest/rules_and_checks/#connascence-of-value-connascence_of_value"
+_SYNTHETIC_PARSER_TOKENS = ("__jinja_var__", "__dataform_var__", "__sqlmesh_macro__")
 
 
 def get_literal_value(node: exp.Literal) -> str:
@@ -154,6 +155,8 @@ def collect_connascence_of_value_findings(
                     continue
 
                 val = get_literal_value(node)
+                if node.is_string and any(tok in val for tok in _SYNTHETIC_PARSER_TOKENS):
+                    continue
                 val_lower = val.lower()
 
                 if (

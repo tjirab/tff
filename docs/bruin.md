@@ -51,7 +51,7 @@ flowchart TD
 ### 1. Multi-Tier Ingestion
 * **Tier 1: Precompiled Pipeline JSON (`--manifest`)**: Load JSON produced by `bruin internal parse-pipeline <pipeline_dir>` for deterministic, zero-CLI CI runs.
 * **Tier 2: Local `bruin` CLI Introspection**: When `bruin` is available on `PATH` (and `TFF_DISABLE_BRUIN_CLI_COMPILATION` is not set), tff runs `bruin internal parse-pipeline` to resolve pipeline defaults and assets.
-* **Tier 3: Static Source Parsing**: Zero-dependency fallback parsing `pipeline.yml` defaults, `/* @bruin ... @bruin */` blocks in `.sql` files, `""" @bruin ... @bruin """` docstrings in `.py`/`.r` files, and standalone `*.asset.yml` / `*.asset.yaml` files.
+* **Tier 3: Static Source Parsing**: Zero-dependency fallback parsing `pipeline.yml` defaults, `/* @bruin ... @bruin */` blocks in `.sql` files, `""" @bruin ... @bruin """` docstrings in `.py` files, `"@bruin ... @bruin"` blocks in `.r` files, and standalone `*.asset.yml` / `*.asset.yaml` files (deriving `<folder>.<stem>` asset names when `name:` is omitted).
 
 ### 2. Asset Classification Design Decision
 

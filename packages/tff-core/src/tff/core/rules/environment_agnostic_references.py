@@ -69,12 +69,21 @@ class EnvironmentAgnosticReferences(Rule):
                     return True
             return False
 
+        declared_deps = (
+            {dep.lower() for dep in model.depends_on}
+            if model.provider == "bruin"
+            else set()
+        )
         violations = []
 
         for table in parsed.find_all(exp.Table):
             # A table reference consists of a list of identifiers in 'parts'.
             # The last part is the table name itself. The preceding parts are database/schema prefixes.
             if len(table.parts) > 1:
+                if declared_deps:
+                    qualified_name = ".".join(p.name.lower() for p in table.parts)
+                    if qualified_name in declared_deps:
+                        continue
                 prefix_parts = table.parts[:-1]
                 for part in prefix_parts:
                     part_name = part.name

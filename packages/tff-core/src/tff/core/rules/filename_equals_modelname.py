@@ -27,6 +27,8 @@ class FilenameEqualsModelname(Rule):
         stem = p.stem
         if p.name.lower().endswith((".asset.yml", ".asset.yaml")):
             stem = p.name.rsplit(".", 2)[0]
+        elif model.provider == "bruin" and stem.lower() == "asset" and p.parent.name != "assets":
+            return None
 
         return (
             self.violation()

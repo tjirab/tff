@@ -27,6 +27,7 @@ _PY_HEADER_RE = re.compile(
     r'(?:"""|\'\'\')\s*@bruin\b(.*?)@bruin\s*(?:"""|\'\'\')',
     re.DOTALL,
 )
+_R_HEADER_RE = re.compile(r'(["\'])\s*@bruin\b(.*?)@bruin\s*\1', re.DOTALL)
 
 BRUIN_ASSET_TYPE_TO_DIALECT: dict[str, str] = {
     "bq.sql": "bigquery",
@@ -81,6 +82,46 @@ def _asset_stem(path: Path) -> str:
         if name.lower().endswith(suffix):
             return name[: -len(suffix)]
     return path.stem
+
+
+def _default_asset_name(file_path: Path, pipeline_dir: Path | None = None) -> str:
+    """Derive Bruin's path-based default asset name (e.g. 'schema.table') when name is omitted."""
+    stem = _asset_stem(file_path)
+    if pipeline_dir is not None:
+        assets_dir = pipeline_dir / "assets"
+        base_dir = assets_dir if assets_dir.is_dir() else pipeline_dir
+        try:
+            rel = file_path.resolve().relative_to(base_dir.resolve())
+            dir_parts = [p for p in rel.parent.parts if p and p != "."]
+            if dir_parts:
+                return ".".join([*dir_parts, stem])
+        except ValueError:
+            pass
+    return stem
+
+
+def _register_model(
+    mapped: dict[str, ModelRepresentation],
+    model: ModelRepresentation,
+    file_path: Path,
+    base_dir: Path | None = None,
+) -> None:
+    """Insert a model into mapped, disambiguating duplicate asset names instead of overwriting."""
+    key = model.name
+    if key not in mapped:
+        mapped[key] = model
+        return
+
+    try:
+        rel = str(file_path.resolve().relative_to(base_dir.resolve())) if base_dir else str(file_path)
+    except ValueError:
+        rel = file_path.name
+    logger.warning(
+        "Duplicate Bruin asset name '%s' at '%s'; disambiguating key to avoid dropping asset.",
+        model.name,
+        rel,
+    )
+    mapped[f"{key} ({rel})"] = model
 
 
 def strip_bruin_header(sql: str) -> str:
@@ -290,6 +331,7 @@ def _build_model_representation(
     sql_body: str | None,
     pipeline_settings: dict[str, Any],
     dialect: str | None,
+    pipeline_dir: Path | None = None,
 ) -> ModelRepresentation:
     """Build a ModelRepresentation from parsed Bruin asset metadata and optional SQL body."""
     default_cfg = pipeline_settings.get("default") or {}
@@ -301,7 +343,7 @@ def _build_model_representation(
         asset_type, file_path.suffix.lower()
     )
 
-    name = str(asset_meta.get("name") or _asset_stem(file_path))
+    name = str(asset_meta.get("name") or _default_asset_name(file_path, pipeline_dir))
     resolved_dialect = _resolve_dialect(dialect, asset_type, pipeline_settings)
     materialized = _resolve_materialization(asset_meta.get("materialization"))
     columns_to_types, columns, grains, audits = _extract_columns_and_audits(asset_meta)
@@ -453,8 +495,9 @@ def _parse_pipeline_json(
                 sql_body=sql_body,
                 pipeline_settings=pipeline_settings,
                 dialect=dialect,
+                pipeline_dir=project_root,
             )
-            mapped[model.name] = model
+            _register_model(mapped, model, file_path, base_dir=project_root)
 
     _resolve_dependencies_keys(mapped)
     return mapped
@@ -508,9 +551,15 @@ def _load_pipeline_from_sources(
             if content is None:
                 continue
             match = _PY_HEADER_RE.search(content)
-            if not match:
+            if not match and lower_name.endswith(".r"):
+                r_match = _R_HEADER_RE.search(content)
+                if not r_match:
+                    continue
+                asset_meta = _parse_yaml_mapping(r_match.group(2))
+            elif match:
+                asset_meta = _parse_yaml_mapping(match.group(1))
+            else:
                 continue
-            asset_meta = _parse_yaml_mapping(match.group(1))
         else:  # pragma: no cover
             continue
 
@@ -520,8 +569,9 @@ def _load_pipeline_from_sources(
             sql_body=sql_body,
             pipeline_settings=pipeline_settings,
             dialect=dialect,
+            pipeline_dir=pipeline_dir,
         )
-        mapped[model.name] = model
+        _register_model(mapped, model, asset_path, base_dir=pipeline_dir)
 
     return mapped
 

@@ -14,12 +14,14 @@ from tff.bruin.manifest import (
     _asset_stem,
     _classify_asset_kind,
     _compile_via_cli,
+    _default_asset_name,
     _discover_pipeline_dirs,
     _extract_columns_and_audits,
     _extract_depends_on,
     _load_yaml_file,
     _parse_pipeline_json,
     _parse_yaml_mapping,
+    _register_model,
     _resolve_dialect,
     _resolve_materialization,
     load_bruin_models,
@@ -28,6 +30,7 @@ from tff.bruin.manifest import (
 from tff.bruin.runner import run_all_checks
 from tff.core.adapter import detect_provider, get_adapter, is_bruin_project
 from tff.core.autofix import apply_autofixes, sync_bruin_model_name
+from tff.core.checks.connascence_of_value import collect_connascence_of_value_findings
 from tff.core.cli import _explain_single_check, _format_provider_status_display, main
 from tff.core.config import FitnessFunctionsConfig, load_fitness_config
 from tff.core.exceptions import TffManifestError, TffManifestNotFoundError, TffProviderError
@@ -402,7 +405,7 @@ rules:
     )
 
     models = BruinAdapter().load_models(tmp_path)
-    assert set(models) == {"raw.users", "staging.stg_users", "unannotated", "marts.finance_ltv"}
+    assert set(models) == {"raw.users", "staging.stg_users", "staging.unannotated", "marts.finance_ltv"}
     assert models["raw.users"].is_external is True
     assert models["raw.users"].is_symbolic is True
     assert models["staging.stg_users"].dialect == "bigquery"
@@ -436,10 +439,10 @@ rules:
     assert "layer_integrity" in selected
     assert not any(f.model == "marts.finance_ltv" and f.check == "rule_execution_error" for f in findings)
 
-    # Full run counts non-external, non-symbolic models (3: stg_users, unannotated, finance_ltv)
+    # Full run counts non-external, non-symbolic models (3: stg_users, staging.unannotated, finance_ltv)
     full_findings, full_count, _ = run_all_checks(project_root=tmp_path)
     assert full_count == 3
-    assert any(f.model == "unannotated" and f.check == "nomissingowner" for f in full_findings)
+    assert any(f.model == "staging.unannotated" and f.check == "nomissingowner" for f in full_findings)
 
 
 def test_bruin_manifest_tier1_and_errors(tmp_path: Path) -> None:
@@ -618,6 +621,16 @@ def test_bruin_multi_project_loading(tmp_path: Path, monkeypatch: pytest.MonkeyP
             "name: new_py",
         ),
         (
+            '"@bruin\nname: analytics.old_r\ntype: r\n@bruin"\ncat(1)\n',
+            "new_r",
+            "name: analytics.new_r",
+        ),
+        (
+            "'@bruin\nname: old_r\ntype: r\n@bruin'\ncat(1)\n",
+            "new_r",
+            "name: new_r",
+        ),
+        (
             "name: raw.old_ingestr\ntype: ingestr\n",
             "players",
             "name: raw.players",
@@ -692,3 +705,112 @@ def test_cli_bruin_info_and_explain(tmp_path: Path, capsys: pytest.CaptureFixtur
     payload = json.loads(capsys.readouterr().out)
     assert payload["provider"] == "bruin"
     assert payload["adapters"]["bruin"] == "core"
+
+
+def test_bruin_r_assets_default_names_and_duplicates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TFF_DISABLE_BRUIN_CLI_COMPILATION", "1")
+    _write_file(tmp_path / "pipeline.yml", "name: r_and_schema_demo\n")
+    _write_file(
+        tmp_path / "assets" / "basic" / "analysis.r",
+        '"@bruin\nname: basic_stats\ntype: r\n@bruin"\ncat(1)\n',
+    )
+    _write_file(
+        tmp_path / "assets" / "basic" / "helper.r",
+        "# plain R helper without header\nx <- 1\n",
+    )
+    _write_file(
+        tmp_path / "assets" / "frankfurter_raw" / "currencies.asset.yml",
+        "type: ingestr\n",
+    )
+    _write_file(
+        tmp_path / "assets" / "top_level.sql",
+        "SELECT 1 AS id\n",
+    )
+    _write_file(
+        tmp_path / "assets" / "staging" / "dup_a.sql",
+        "/* @bruin\nname: TODO_DUP\n@bruin */\nSELECT 1 AS a\n",
+    )
+    _write_file(
+        tmp_path / "assets" / "staging" / "dup_b.sql",
+        "/* @bruin\nname: TODO_DUP\n@bruin */\nSELECT 2 AS b\n",
+    )
+
+    models = load_bruin_models(tmp_path)
+    assert "basic_stats" in models
+    assert "frankfurter_raw.currencies" in models
+    assert "top_level" in models
+    assert "TODO_DUP" in models
+    assert "TODO_DUP (assets/staging/dup_b.sql)" in models
+
+    assert _default_asset_name(Path("/outside/other.sql"), tmp_path) == "other"
+    assert _default_asset_name(Path("/outside/other.sql")) == "other"
+
+    mapped: dict = {}
+    m1 = _make_model(name="dup", path=str(tmp_path / "assets" / "a.sql"))
+    m2 = _make_model(name="dup", path="/outside/b.sql")
+    _register_model(mapped, m1, tmp_path / "assets" / "a.sql", base_dir=tmp_path)
+    _register_model(mapped, m2, Path("/outside/b.sql"), base_dir=tmp_path)
+    assert set(mapped) == {"dup", "dup (b.sql)"}
+
+
+@pytest.mark.parametrize(
+    ("query", "depends_on", "expect_violation"),
+    [
+        ("SELECT * FROM staging.stg_orders", {"staging.stg_orders"}, False),
+        ("SELECT * FROM prod.raw_orders", {"staging.stg_orders"}, True),
+    ],
+)
+def test_bruin_env_agnostic_allows_declared_deps(
+    query: str, depends_on: set[str], expect_violation: bool
+) -> None:
+    cfg = FitnessFunctionsConfig()
+    model = _make_model(
+        name="reports.order_summary",
+        path="assets/reports/order_summary.sql",
+        dialect="duckdb",
+        provider="bruin",
+        query=query,
+        raw_code=query,
+        depends_on=depends_on,
+    )
+    violation = EnvironmentAgnosticReferences(cfg).check_model(model)
+    assert (violation is not None) is expect_violation
+
+
+def test_bruin_filename_skips_asset_entrypoint_and_cov_skips_jinja_placeholder() -> None:
+    cfg = FitnessFunctionsConfig()
+    rule = FilenameEqualsModelname(cfg)
+    entrypoint = _make_model(
+        name="myschema.my_python_asset_311",
+        path="assets/python311/asset.py",
+        provider="bruin",
+    )
+    assert rule.check_model(entrypoint) is None
+
+    m1 = _make_model(
+        name="staging.trips_summary",
+        path="assets/staging/trips_summary.sql",
+        provider="bruin",
+        query=clean_jinja_for_parsing(
+            "SELECT * FROM raw.trips WHERE dt >= '{{ start_datetime }}' AND src = 'yellow_cab'",
+            provider="bruin",
+        ),
+    )
+    m2 = _make_model(
+        name="reports.report_trips_monthly",
+        path="assets/reports/report_trips_monthly.sql",
+        provider="bruin",
+        query=clean_jinja_for_parsing(
+            "SELECT * FROM staging.trips_summary WHERE dt >= '{{ end_datetime }}' AND src = 'yellow_cab'",
+            provider="bruin",
+        ),
+    )
+    findings = collect_connascence_of_value_findings(
+        {m1.name: m1, m2.name: m2},
+        cfg,
+    )
+    messages = [f.message for f in findings]
+    assert not any("__jinja_var__" in msg for msg in messages)
+    assert any("yellow_cab" in msg for msg in messages)

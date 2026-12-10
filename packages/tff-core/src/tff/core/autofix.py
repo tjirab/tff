@@ -270,11 +270,13 @@ def _replace_yaml_asset_name(block: str, new_name_stem: str) -> str:
 
 
 def sync_bruin_model_name(content: str, new_name_stem: str) -> str:
-    """Update the asset `name:` inside a Bruin SQL, Python, or YAML asset to match new_name_stem."""
+    """Update the asset `name:` inside a Bruin SQL, Python, R, or YAML asset to match new_name_stem."""
     for pattern in (
         re.compile(r"(/\*\s*@bruin\b)(.*?)(@bruin\s*\*/)", re.DOTALL),
         re.compile(r'("""\s*@bruin\b)(.*?)(@bruin\s*""")', re.DOTALL),
         re.compile(r"('''\s*@bruin\b)(.*?)(@bruin\s*''')", re.DOTALL),
+        re.compile(r'("\s*@bruin\b)(.*?)(@bruin\s*")', re.DOTALL),
+        re.compile(r"('\s*@bruin\b)(.*?)(@bruin\s*')", re.DOTALL),
     ):
         match = pattern.search(content)
         if match:
@@ -341,7 +343,7 @@ def apply_autofixes(
         ]
         provider_name = getattr(adapter, "provider_name", str(provider)).lower()
         supported_suffixes = (
-            (".sql", ".sqlx", ".py", ".yml", ".yaml")
+            (".sql", ".sqlx", ".py", ".r", ".yml", ".yaml")
             if provider_name == "bruin"
             else (".sql", ".sqlx")
         )
