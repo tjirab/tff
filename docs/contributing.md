@@ -328,6 +328,7 @@ stateDiagram-v2
 
 ### Pull Request Checklist for New Rules / Checks
 Before submitting a new rule or check:
+
 - [ ] **Architectural Justification**: Does it target DAG coupling, layer violations, or logic duplication?
 - [ ] **False-Positive Ceiling**: Does it exhibit `< 1%` false positives on our corpus benchmark fixtures (`examples/minimal-*` and real-world projects)?
 - [ ] **Engine Parity**: Does it run consistently across dbt, SQLMesh, and Dataform via `tff.core.adapter.PipelineAdapter`?
@@ -342,7 +343,8 @@ Before submitting a new rule or check:
 Releases are managed by Google's `release-please` action using a single unified SemVer (`vX.Y.Z`) for `tff-core` and the official GitHub Action. On every release, CI publishes `tff-core` to PyPI and automatically updates the floating major GitHub Action tag (e.g., `v1` -> `v1.1.0`).
 
 Your PR titles **must** use the [Conventional Commits](https://www.conventionalcommits.org/) format so that major/minor/patch versions are calculated correctly:
-* `feat!: ...` or `BREAKING CHANGE:` footer (bumps major version, e.g., `1.1.0` $\rightarrow$ `2.0.0`, and advances floating `v2`)
-* `feat: ...` (bumps minor version, e.g., `1.1.0` $\rightarrow$ `1.2.0`)
-* `fix: ...` (bumps patch version, e.g., `1.1.0` $\rightarrow$ `1.1.1`)
+
+* `feat!: ...` or `BREAKING CHANGE:` footer (bumps major version, e.g., `1.1.0` → `2.0.0`, and advances floating `v2`)
+* `feat: ...` (bumps minor version, e.g., `1.1.0` → `1.2.0`)
+* `fix: ...` (bumps patch version, e.g., `1.1.0` → `1.1.1`)
 * `chore: ...`, `docs: ...`, `test: ...` (non-bumping metadata changes)

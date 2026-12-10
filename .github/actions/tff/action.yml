@@ -1,5 +1,5 @@
 name: "tff - Transformation Fitness Functions"
-description: "Architectural linter and health score engine for dbt, SQLMesh, and Dataform"
+description: "Architectural linter and health score engine for dbt, SQLMesh, Dataform, and Bruin"
 author: "Bart Schuijt"
 branding:
   icon: "check-circle"
@@ -11,7 +11,7 @@ inputs:
     required: false
     default: "."
   provider:
-    description: "Pipeline engine (auto, dbt, sqlmesh, dataform)"
+    description: "Pipeline engine (auto, dbt, sqlmesh, dataform, bruin)"
     required: false
     default: "auto"
   fail-under:
@@ -131,6 +131,8 @@ runs:
           EXTRA="[dbt]"
         elif [ "${{ inputs.provider }}" = "dataform" ]; then
           EXTRA="[dataform]"
+        elif [ "${{ inputs.provider }}" = "bruin" ]; then
+          EXTRA="[bruin]"
         else
           PROJ="${{ inputs.project }}"
           CONF="${PROJ}/${{ inputs.config }}"
@@ -144,6 +146,8 @@ runs:
               DETECTED_EXTRA="[dbt]"
             elif grep -E '^\s*provider:\s*["'\'']?dataform["'\'']?' "${CONF}" >/dev/null 2>&1; then
               DETECTED_EXTRA="[dataform]"
+            elif grep -E '^\s*provider:\s*["'\'']?bruin["'\'']?' "${CONF}" >/dev/null 2>&1; then
+              DETECTED_EXTRA="[bruin]"
             fi
           fi
 
@@ -155,6 +159,8 @@ runs:
               DETECTED_EXTRA="[dbt]"
             elif [ -f "${PROJ}/workflow_settings.yaml" ] || [ -f "${PROJ}/dataform.json" ]; then
               DETECTED_EXTRA="[dataform]"
+            elif [ -f "${PROJ}/.bruin.yml" ] || [ -f "${PROJ}/pipeline.yml" ] || [ -f "${PROJ}/pipeline.yaml" ]; then
+              DETECTED_EXTRA="[bruin]"
             fi
           fi
 
@@ -206,7 +212,7 @@ runs:
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       with:
         path: ${{ inputs.project }}/.tff_cache
-        key: tff-cache-${{ runner.os }}-${{ hashFiles(format('{0}/dbt_project.yml', inputs.project), format('{0}/models/**/*.sql', inputs.project), format('{0}/models/**/*.sqlmesh', inputs.project)) }}
+        key: tff-cache-${{ runner.os }}-${{ hashFiles(format('{0}/dbt_project.yml', inputs.project), format('{0}/models/**/*.sql', inputs.project), format('{0}/models/**/*.sqlmesh', inputs.project), format('{0}/pipeline.yml', inputs.project), format('{0}/assets/**/*.sql', inputs.project)) }}
         restore-keys: |
           tff-cache-${{ runner.os }}-
 

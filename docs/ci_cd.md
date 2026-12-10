@@ -53,7 +53,7 @@ jobs:
 | Input | Description | Default | Required |
 | :--- | :--- | :--- | :--- |
 | `project` | Path to project root directory (or newline-separated paths for multi-project runs) | `.` | No |
-| `provider` | Pipeline engine (`auto`, `dbt`, `sqlmesh`, `dataform`) | `auto` | No |
+| `provider` | Pipeline engine (`auto`, `dbt`, `sqlmesh`, `dataform`, `bruin`) | `auto` | No |
 | `fail-under` | Minimum overall health score required to pass (`0.0` - `100.0`) | `0.0` | No |
 | `fail-level` | Severity level that triggers step failure (`error`, `warning`) | `error` | No |
 | `only-changed` | Only gate and report violations for files/models modified in this PR | `false` | No |
@@ -99,7 +99,9 @@ Evaluates the entire repository against your architectural rules. Ideal for gree
 ```
 
 #### Mode 2: Modified Files Only (`only-changed: true`)
+
 In large existing projects with legacy technical debt, teams often want **strict modified-files gating**:
+
 * Developers are **only evaluated on and blocked by the models they touched** in their pull request.
 * Pre-existing violations in untouched legacy models will not block PR merges.
 
@@ -108,12 +110,13 @@ In large existing projects with legacy technical debt, teams often want **strict
   with:
     fail-under: "80.0"
     fail-level: "error"
-    only-changed: "true"   # 👈 Evaluates & gates only models touched in this PR
+    only-changed: "true"   # Evaluates and gates only models touched in this PR
     comment-pr: "true"
 ```
 
 Under the hood:
-1. tff determines modified `.sql` and `.yml` files using `git diff --name-only origin/${base_ref}...HEAD`.
+
+1. tff determines modified model and config files (`.sql`, `.sqlx`, `.py`, `.r`, `.yml`/`.yaml`) using `git diff --name-only origin/${base_ref}...HEAD`.
 2. Cross-model dependencies and schemas are still loaded to properly validate DAG boundaries (like layer integrity and schema contracts).
 3. Violations, annotations, and pass/fail exit codes are filtered strictly to the modified files.
 4. The PR comment explicitly displays:
@@ -124,7 +127,7 @@ Under the hood:
 
 ---
 
-### Engine Compilation & Baseline Comparison (dbt, SQLMesh, Dataform)
+### Engine Compilation & Baseline Comparison (dbt, SQLMesh, Dataform, Bruin)
 
 When running in CI/CD, different transformation engines handle metadata, DAG compilation, and base branch comparisons differently.
 
@@ -132,9 +135,10 @@ When running in CI/CD, different transformation engines handle metadata, DAG com
 
 | Engine | Compilation Required? | How Feature Branch is Evaluated | How Base Branch (`main`) is Evaluated | Does `only-changed: true` require compiling `main`? |
 | :--- | :--- | :--- | :--- | :--- |
-| **SQLMesh** | ❌ **No** | Python AST & SQLGlot semantic parser (`Context`) | Independent in-memory `Context` on temp worktree | ❌ **No** (`git diff` only) |
-| **Dataform** | ⚠️ **Optional** | Precompiled manifest, CLI on-the-fly, or static `.sqlx` fallback | Static `.sqlx` AST parser or on-the-fly CLI compile | ❌ **No** (`git diff` only) |
-| **dbt** | ✅ **Yes** (`dbt compile`) | Reads local `target/manifest.json` | Requires `manifest.json` (or gracefully skips baseline delta) | ❌ **No** (`git diff` only) |
+| **SQLMesh** | No | Python AST & SQLGlot semantic parser (`Context`) | Independent in-memory `Context` on temp worktree | No (`git diff` only) |
+| **Dataform** | Optional | Precompiled manifest, CLI on-the-fly, or static `.sqlx` fallback | Static `.sqlx` AST parser or on-the-fly CLI compile | No (`git diff` only) |
+| **Bruin** | Optional | Precompiled pipeline JSON, CLI on-the-fly, or static source parser | Static source parser (`.bruin.yml`, `pipeline.yml`, `assets/**/*`) or CLI | No (`git diff` only) |
+| **dbt** | Yes (`dbt compile`) | Reads local `target/manifest.json` | Requires `manifest.json` (or gracefully skips baseline delta) | No (`git diff` only) |
 
 #### 1. Crucial Distinction: Gating vs. Score Diffing
 
@@ -142,18 +146,22 @@ It is important to separate **changed-files gating** from **baseline score diffi
 
 * **`only-changed: true` Gating**:
   Uses Git commit history (`git diff origin/${base_ref}...HEAD --name-only`) to find which models/files were touched in the PR, and filters the violations in the current project.
-  **This does NOT require compiling `main` or having a manifest for `main`**. It works immediately out of the box for dbt, SQLMesh, and Dataform alike.
+  **This does NOT require compiling `main` or having a manifest for `main`**. It works immediately out of the box for dbt, SQLMesh, Dataform, and Bruin alike.
 * **Baseline Score Diffing (`diff-against-base: true`)**:
-  Computes the health score delta (`+2.5% vs main 📈` or `-1.0% vs main 📉`) by checking out `origin/${base_ref}` in a detached temporary git worktree.
+  Computes the health score delta (`+2.5% vs main` or `-1.0% vs main`) by checking out `origin/${base_ref}` in a detached temporary git worktree.
 
 #### 2. SQLMesh: Zero-Compilation Native Evaluation
+
 SQLMesh parses `.sql` and `.py` model definitions directly into an AST using SQLGlot and Python's semantic engine.
+
 * **In-Memory Analysis**: tff instantiates an in-memory SQLMesh `Context` via `FitnessLoader` on both the feature branch and the temporary git worktree for `main`.
 * **Zero Credentials**: No warehouse connection or database profile is required.
 * **Instant Diffing**: Baseline comparison against `main` runs automatically and instantly in memory.
 
 #### 3. Dataform: 3-Tier Resolution Strategy
+
 tff resolves Dataform projects via a 3-tier fallback strategy:
+
 1. **Tier 1 (Cached Manifest)**: If `compilation_result.json` exists, tff parses it.
 2. **Tier 2 (On-the-Fly CLI Compilation)**: If `dataform` CLI or `npx @dataform/cli` is present on `PATH`, tff compiles `main` in memory.
 3. **Tier 3 (Zero-Tooling Static Parser)**: If neither a manifest nor Node/Dataform CLI exists, tff uses its built-in `.sqlx` parser (`_load_from_sqlx_files`) to extract `config { ... }` blocks and dependencies directly from source files.
@@ -161,6 +169,7 @@ tff resolves Dataform projects via a 3-tier fallback strategy:
 Both branches evaluate seamlessly without requiring a compiled artifact committed to Git.
 
 #### 4. dbt: The `manifest.json` Challenge & CI Best Practices
+
 dbt relies on Jinja macros, package dispatch (`dbt_utils`), and adapter configs that require `dbt compile` or `dbt parse` to generate `target/manifest.json`.
 
 * **Feature Branch**: You must compile the current PR branch before running tff:
@@ -175,36 +184,48 @@ dbt relies on Jinja macros, package dispatch (`dbt_utils`), and adapter configs 
       only-changed: "true"
   ```
 * **Base Branch (`main`)**: Because `target/` is gitignored by default, checking out `origin/main` in a temporary worktree creates a clean directory with no `target/manifest.json`.
-  * **Default Behavior**: tff catches the missing manifest in `main` gracefully, logs a notice, and skips the baseline score delta. **The workflow does not fail**—the PR is still fully gated on health thresholds and violations in touched files.
+    * **Default Behavior**: tff catches the missing manifest in `main` gracefully, logs a notice, and skips the baseline score delta. **The workflow does not fail**—the PR is still fully gated on health thresholds and violations in touched files.
 * **Enabling Baseline Score Diffing for dbt**:
-  * **Pattern A: Slim CI Artifact Cache (Recommended)**: Download the latest production `manifest.json` from your CI cache or cloud storage (e.g. S3, GCS) and pass it via `base-manifest`:
-    ```yaml
-    - name: Download Production dbt Manifest
-      run: aws s3 cp s3://my-bucket/artifacts/prod_manifest.json ./target-prod/manifest.json
+    * **Pattern A: Slim CI Artifact Cache (Recommended)**: Download the latest production `manifest.json` from your CI cache or cloud storage (e.g. S3, GCS) and pass it via `base-manifest`:
+      ```yaml
+      - name: Download Production dbt Manifest
+        run: aws s3 cp s3://my-bucket/artifacts/prod_manifest.json ./target-prod/manifest.json
 
-    - name: Run tff with Production Baseline Manifest
-      uses: tjirab/tff@v1
-      with:
-        provider: "dbt"
-        comment-pr: "true"
-        base-manifest: "./target-prod/manifest.json"
-    ```
-  * **Pattern B: Pre-compile `main` in Runner**: If warehouse credentials are available in the CI runner:
-    ```yaml
-    - name: Compile Base Branch
-      run: |
-        git checkout ${{ github.base_ref }}
-        dbt compile --target-path target-base
-        git checkout -
-        dbt compile
-    ```
+      - name: Run tff with Production Baseline Manifest
+        uses: tjirab/tff@v1
+        with:
+          provider: "dbt"
+          comment-pr: "true"
+          base-manifest: "./target-prod/manifest.json"
+      ```
+    * **Pattern B: Pre-compile `main` in Runner**: If warehouse credentials are available in the CI runner:
+      ```yaml
+      - name: Compile Base Branch
+        run: |
+          git checkout ${{ github.base_ref }}
+          dbt compile --target-path target-base
+          git checkout -
+          dbt compile
+      ```
+
+#### 5. Bruin: 3-Tier Resolution Strategy
+
+tff resolves Bruin projects via a 3-tier fallback strategy across both the feature branch and the temporary `main` baseline worktree:
+
+1. **Tier 1 (Precompiled Pipeline JSON)**: If `--manifest` (or `--base-manifest`) is provided, tff loads JSON produced by `bruin internal parse-pipeline`.
+2. **Tier 2 (On-the-Fly CLI Introspection)**: If `bruin` is available on `PATH` (and `TFF_DISABLE_BRUIN_CLI_COMPILATION` is not set), tff runs `bruin internal parse-pipeline` on the pipeline directory.
+3. **Tier 3 (Zero-Tooling Static Parser)**: If neither a manifest nor the `bruin` CLI is available, tff parses `.bruin.yml`, `pipeline.yml`/`pipeline.yaml`, `@bruin` blocks in `.sql`/`.py`/`.r` assets, and `*.asset.yml`/`*.asset.yaml` files directly from source.
+
+Both branches evaluate automatically out of the box—supporting `only-changed: "true"`, `diff-against-base: "true"`, and `delta-only: "true"` without warehouse credentials or committing parsed manifests.
 
 ---
 
 ### PR Comment & Annotation Features
 
 #### 1. Interactive PR Summary Comment
+
 When `comment-pr: "true"` is enabled:
+
 * **Architecture Audit Scorecard**: Overall health score, pass/fail status badge, total defects, errors, and warnings (`| OVERALL HEALTH | STATUS | DEFECTS | ERRORS | WARNINGS |`).
 * **Score Delta**: Displays progress against target branch (`+2.5% vs main` or `-1.0% vs main`).
 * **Violation Diffs**: Explicitly distinguishes **New Violations Introduced** from **Resolved Violations** with status badges (`ERR`/`WRN`), file locations, coupling dimensions, and remediation hints.
@@ -214,14 +235,18 @@ When `comment-pr: "true"` is enabled:
 * **Idempotent Updates**: Automatically edits the existing comment on new commits to avoid comment clutter.
 
 #### 2. In-File Inline Annotations ("Files changed" Tab)
+
 When `annotations: "true"` (default) or `annotations: "errors-only"`:
+
 * tff emits native GitHub workflow commands (`::error` and `::warning`), deduplicated to at most one annotation per rule per file/model.
 * Set `annotations: "errors-only"` to restrict inline annotations to `error`-severity violations while keeping warnings in the PR summary comment and Job Summary.
 * Set `max-annotations-per-file` (e.g. `"3"`) to cap total inline annotations emitted on any single file.
 * GitHub renders findings directly inline on the modified lines of code in the **Files changed** tab.
 
 #### 3. Delta Mode (`delta-only: "true"`) & Compact PR Ledger
+
 For brownfield repositories with pre-existing debt:
+
 * **`delta-only: "true"`**: Compares current findings against the base branch or `base-manifest` and gates, annotates, and reports **only violations newly introduced in the PR** (complementing `only-changed: "true"` so touching a legacy model does not surface its entire pre-existing debt).
 * **`compact-ledger: "true"`** (default): Groups PR comment ledger rows by `(model, rule)` with an occurrence badge (e.g. `**(15×)**`) so large models stay concise.
 
@@ -290,7 +315,7 @@ repos:
 
 ### Declaring Adapter Dependencies
 
-The pre-commit hooks default to bare `tff-core`, which supports **dbt** and **Dataform** out of the box.
+The pre-commit hooks default to bare `tff-core`, which supports **dbt**, **Dataform**, and **Bruin** out of the box.
 
 For **SQLMesh** projects, declare `additional_dependencies: ["tff-core[sqlmesh]"]`:
 

@@ -11,6 +11,7 @@
 A core capability of `tff` is enforcing architectural boundaries and DAG governance (e.g. preventing illegal upstream joins, layer bypassing, or circular dependencies). In analytics engineering, data warehouses are partitioned into conceptual layers such as staging, intermediate, core, and marts.
 
 However, data repositories vary widely in how models declare layer membership:
+
 1. Some repositories organize models strictly by folder path (e.g. `models/staging/`, `definitions/intermediate/`).
 2. Some repositories declare layer names via model naming prefixes (e.g. `stg_orders`, `int_customers`, `fct_sales`).
 3. Some frameworks support metadata tags or configuration blocks (e.g. `config(tags=['layer:marts'])`).

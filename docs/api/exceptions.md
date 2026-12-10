@@ -16,6 +16,7 @@ TffError (Exception)
 ```
 
 Every `TffError` carries:
+
 * **`message`**: A clear, human-friendly explanation of what failed.
 * **`hint`**: An actionable suggestion explaining how to resolve or prevent the error.
 * **`details`**: A structured dictionary containing contextual metadata (e.g. `path`, `operation`, `model_name`, `provider`, `errno`).

@@ -30,7 +30,9 @@ The goal of this audit was to evaluate how tff's static analysis, connascence de
 * **Total Active Models**: 2,213 models
 
 ### Architectural Structure
+
 GitLab organizes its models into an enterprise multi-tier hierarchy:
+
 1. `models/sources`: Ingested raw source definitions and extracts.
 2. `models/common_prep`: Low-level preparation and cleaning tables.
 3. `models/common`: Dimensional models (`dim_*`) and normalized business facts (`fct_*`).
@@ -62,18 +64,24 @@ flowchart LR
 The dbt project is compiled locally via `dbt parse` or `dbt compile`. tff parses `target/manifest.json`, ingesting the dependency DAG, model definitions, SQL source, and test schemas into an in-memory normalized graph representation.
 
 ### 2. AST Fingerprinting (Connascence of Algorithm)
+
 To detect duplicated logic across models without executing SQL:
+
 * tff parses SQL queries and Common Table Expressions (CTEs) into Abstract Syntax Trees (ASTs) using `sqlglot`.
 * Query ASTs are normalized (stripping aliases and trivial formatting) and hashed.
 * When CTE blocks with 12 or more AST nodes produce identical hashes in separate models, tff flags them as **Connascence of Algorithm (CoA)** violations.
 
 ### 3. Topological Graph Traversal
+
 tff computes graph-theoretic properties across the 2,213 models:
+
 * **Fan-Out (Blast Radius)**: The count of direct downstream dependents. Models with excessive fan-out represent single points of operational risk.
 * **Fan-In (Coupling Sink)**: The count of direct upstream dependencies. Models with excessive fan-in represent bottleneck consolidators.
 
 ### 4. Layer & Domain Boundary Validation
+
 Using the configured layer order (`sources` → `common_prep` → `common` → `marts` → `workspaces`):
+
 * tff inspects every edge in the dependency graph.
 * Any edge pointing backwards (e.g. a model in `common_prep` querying a model in `common`) is flagged as a layer inversion error.
 * Custom domain isolation boundaries flag horizontal cross-coupling between isolated marts.
@@ -115,6 +123,7 @@ tff detected **54 duplicate CTE findings**, which cluster into **12 distinct dup
 A common question when analyzing CTE duplication is whether static analysis can differentiate column projections in nested data (e.g. JSON variants in Snowflake). **tff's AST engine distinguishes nested field access with high precision.**
 
 For instance, comparing `bamboohr_custom_bonus_source.sql` and `engineering_development_team_members.sql`:
+
 * In their final `renamed` CTEs, the models extract entirely different JSON elements (`data_by_row['id']::number` vs. `data_by_row['country']::varchar`). In SQLGlot, bracketed variant accesses compile into distinct `exp.Bracket` nodes with specific string literal identifiers. tff computes distinct hashes for these and **never flags them as duplicates**.
 * What tff *did* flag was the upstream **JSON-flattening CTE** (`intermediate` in BambooHR vs. `flattened` in Engineering):
   ```sql
@@ -220,6 +229,7 @@ qualify row_number() over (partition by distribution_id order by uploaded_at des
 | **12** | `metric_per_row` | **2 models** | Array extraction for web vitals (blocking time & layout shift) |
 
 > **Recommended Remediation**:
+>
 > 1. Centralize JSON flattening and PII hashing algorithms into reusable macros (e.g. `{{ flatten_json_source(...) }}`).
 > 2. Create upstream intermediate models (e.g. `prep_discourse_reports.sql`, `prep_merge_request_labels.sql`) to avoid running heavy aggregations repeatedly in downstream models.
 
@@ -230,13 +240,17 @@ qualify row_number() over (partition by distribution_id order by uploaded_at des
 tff caught **111 architectural layer violations** where data flow violated organizational boundaries:
 
 #### A. Inverted Upstream Dependencies (Downstream Leaks)
+
 Preparation models in `models/common_prep` were found directly referencing downstream presentation models in `models/common`:
+
 * `prep_action` (`common_prep`) → depends on `dim_date` and `dim_namespace_plan_hist` (`common`).
 * `prep_board` (`common_prep`) → depends on `dim_project` and `dim_date` (`common`).
 * `prep_issue` (`common_prep`) → depends on `dim_project` and `dim_namespace_plan_hist` (`common`).
 
 #### B. Cross-Mart Coupling
+
 Models within one business domain mart were directly depending on internal models belonging to another domain mart:
+
 * `mart_crm_attribution_touchpoint` (`marts/marketing`) directly depends on `mart_crm_opportunity` (`marts/sales_funnel`).
 
 > **Architectural Impact**: Layer inversions create circular dependencies, break modular rebuilds, and make parallel orchestration difficult. Cross-mart coupling tightly binds independent business domains together.
@@ -244,16 +258,21 @@ Models within one business domain mart were directly depending on internal model
 ---
 
 ### 3. Blast-Radius Hub Models & Bottlenecks
+
 Using graph degree analysis, tff identified high-risk architectural bottlenecks:
 
 #### High Blast-Radius Hubs (Excessive Fan-Out)
+
 A change to the schema or logic of these models triggers massive cascade rebuilds:
+
 * `dim_date`: **129 downstream dependents** (`fan_out = 129`).
 * `date_details`: **42 downstream dependents** (`fan_out = 42`).
 * `dim_crm_account`: **39 downstream dependents** (`fan_out = 39`).
 
 #### High-Coupling Sinks (Excessive Fan-In)
+
 These models aggregate huge numbers of upstream dependencies:
+
 * `gitlab_dotcom_tables_date`: **113 upstream models** (`fan_in = 113`).
 * `pgp_snowflake_counts`: **105 upstream models** (`fan_in = 105`).
 
