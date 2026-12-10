@@ -20,6 +20,7 @@ The CLI provides the following subcommands:
 | [`tff help`](#10-tff-help) | Displays help and usage information for commands | Exploring command arguments and syntax |
 | [`tff explain`](#11-tff-explain-tff-rules) | Displays in-terminal rule docs, rationale, and remediation | Understanding rules, learning how to fix violations |
 | [`tff rules`](#11-tff-explain-tff-rules) | Lists all available fitness checks and descriptions | Exploring rule catalog and default severities |
+| [`tff lsp`](#15-tff-lsp-vs-code-integration) | Runs the stdio JSON-RPC Language Server | Live IDE diagnostics in VS Code, Neovim, Helix, Zed |
 
 ---
 
@@ -537,4 +538,35 @@ When evaluating model-level rules across large repositories (>1,000 models), cre
   tff lint
   ```
   To evaluate models individually without batching, set `TFF_CHUNK_SIZE=1`.
+
+---
+
+## 15. `tff lsp` & VS Code Integration
+
+Starts a zero-dependency Language Server Protocol (LSP) server over stdio so editors highlight coupling, `SELECT *`, join type parity, and duplicate CTE findings with line/column spans as you edit or save SQL files.
+
+```bash
+tff lsp --stdio --project /path/to/your/project
+```
+
+* `--project`, `-p PATH`: Workspace root override (defaults to `rootUri`/`rootPath` sent in LSP `initialize`, or current working directory).
+* `--safe-mode` / `--no-plugins`: Disables local Python plugins and compilation subprocesses inside the LSP session.
+* `--stdio`: Standard input/output JSON-RPC transport (enabled by default).
+
+### Installing the VS Code Extension
+
+The thin VS Code client lives in [`editors/vscode/`](https://github.com/tjirab/tff/tree/main/editors/vscode) and can be built and installed locally as a `.vsix` package without a Marketplace account:
+
+```bash
+uv tool install "tff-core[dbt]"   # or pip install "tff-core[dbt]"
+git clone https://github.com/tjirab/tff.git
+cd tff/editors/vscode
+npm install
+npm run compile
+npx --yes @vscode/vsce package
+code --install-extension tff-vscode-0.1.0.vsix
+```
+
+Configure `tff.executablePath` in VS Code Settings if `tff` lives inside a project-specific virtualenv rather than your global `PATH`.
+
 

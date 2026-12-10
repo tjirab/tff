@@ -347,7 +347,7 @@ def _format_provider_status_display(
 class TffArgumentParser(argparse.ArgumentParser):
     _current_argv: list[str] | None = None
     _KNOWN_SUBCOMMANDS: tuple[str, ...] = (
-        "lint", "check", "health", "info", "help", "stats", "docs", "init", "action", "explain", "rules",
+        "lint", "check", "health", "info", "help", "stats", "docs", "init", "action", "explain", "rules", "lsp",
     )
 
     def error(self, message: str) -> None:
@@ -1759,11 +1759,31 @@ def _main_impl(argv: list[str] | None = None) -> int:
         help="Output rules list in JSON format to stdout",
     )
 
+    lsp_parser = subparsers.add_parser(
+        "lsp",
+        parents=[debug_parent, safe_mode_parent],
+        help="Start Language Server Protocol (LSP) server over stdio",
+        description="Start Language Server Protocol (LSP) server over stdio",
+    )
+    lsp_parser.add_argument(
+        "--project",
+        "-p",
+        type=Path,
+        default=None,
+        help="Project root directory (default: workspace root from LSP initialize or cwd)",
+    )
+    lsp_parser.add_argument(
+        "--stdio",
+        action="store_true",
+        default=True,
+        help="Communicate over standard input/output (default)",
+    )
+
     help_parser = subparsers.add_parser("help", parents=[debug_parent], help="Show help details for a command")
     help_parser.add_argument(
         "subcommand",
         nargs="?",
-        choices=["lint", "check", "health", "info", "stats", "docs", "init", "action", "explain", "rules"],
+        choices=["lint", "check", "health", "info", "stats", "docs", "init", "action", "explain", "rules", "lsp"],
         help="Specific command to get help for",
     )
 
@@ -1806,9 +1826,21 @@ def _main_impl(argv: list[str] | None = None) -> int:
             explain_parser.print_help()
         elif args.subcommand == "rules":
             rules_parser.print_help()
+        elif args.subcommand == "lsp":
+            lsp_parser.print_help()
         else:
             parser.print_help()
         return 0
+
+    if args.command == "lsp":
+        from tff.lsp.server import serve_stdio
+
+        lsp_proj = getattr(args, "project", None)
+        lsp_safe = getattr(args, "safe_mode", None)
+        return serve_stdio(
+            project_root=Path(lsp_proj).resolve() if lsp_proj is not None else None,
+            safe_mode=lsp_safe,
+        )
 
     if args.command in ("explain", "rules"):
         rule_arg = getattr(args, "rule", None)

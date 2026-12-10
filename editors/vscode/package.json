@@ -1,0 +1,61 @@
+{
+  "name": "tff-vscode",
+  "displayName": "Transformation Fitness Functions (tff)",
+  "description": "Live SQL architectural linting and coupling diagnostics powered by tff lsp.",
+  "version": "0.1.0",
+  "publisher": "tjirab",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/tjirab/tff.git",
+    "directory": "editors/vscode"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Linters",
+    "Programming Languages"
+  ],
+  "activationEvents": [
+    "onLanguage:sql",
+    "workspaceContains:fitness_functions.yaml"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "configuration": {
+      "title": "tff",
+      "properties": {
+        "tff.executablePath": {
+          "type": "string",
+          "default": "tff",
+          "description": "Path to the tff CLI executable installed via tff-core."
+        },
+        "tff.safeMode": {
+          "type": "boolean",
+          "default": false,
+          "description": "Run tff lsp in --safe-mode (blocks local Python plugins and subprocess compilation)."
+        },
+        "tff.trace.server": {
+          "type": "string",
+          "enum": ["off", "messages", "verbose"],
+          "default": "off",
+          "description": "Traces the communication between VS Code and the tff language server."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/vscode": "^1.85.0",
+    "typescript": "^5.4.0"
+  }
+}

@@ -35,6 +35,29 @@ def test_serialize_finding():
         "path": "models/marts/model_a.sql",
     }
 
+    with_span = _make_finding(
+        check="banselectstar",
+        severity="error",
+        message="Do not use SELECT * in marts.",
+        model="model_a",
+        path="models/marts/model_a.sql",
+        line=4,
+        col=3,
+        end_line=4,
+        end_col=4,
+    )
+    assert serialize_finding(with_span) == {
+        "check": "banselectstar",
+        "severity": "error",
+        "message": "Do not use SELECT * in marts.",
+        "model": "model_a",
+        "path": "models/marts/model_a.sql",
+        "line": 4,
+        "col": 3,
+        "end_line": 4,
+        "end_col": 4,
+    }
+
 
 def test_get_lint_json_data():
     findings = [
