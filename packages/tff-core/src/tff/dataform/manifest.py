@@ -616,12 +616,13 @@ def load_dataform_models(
     config: FitnessFunctionsConfig | None = None,
 ) -> dict[str, ModelRepresentation]:
     """Load Dataform models via precompiled JSON, CLI compilation, or direct source parsing."""
-    if isinstance(project_root, (list, tuple)):
-        if len(project_root) == 1:
-            project_root = Path(project_root[0])
+    if not isinstance(project_root, Path):
+        roots = list(project_root)
+        if len(roots) == 1:
+            project_root = Path(roots[0])
         else:
             merged: dict[str, ModelRepresentation] = {}
-            for root in project_root:
+            for root in roots:
                 merged.update(
                     load_dataform_models(
                         Path(root),

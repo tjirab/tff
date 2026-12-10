@@ -47,14 +47,4 @@ include = [
     "packages/tff-core/src",
 ]
 
-[tool.ty.rules]
-invalid-argument-type = "ignore"
-invalid-return-type = "ignore"
-invalid-assignment = "ignore"
-invalid-method-override = "ignore"
-invalid-mutable-override = "ignore"
-not-iterable = "ignore"
-unsupported-operator = "ignore"
-unresolved-attribute = "ignore"
-
 

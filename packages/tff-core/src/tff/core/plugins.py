@@ -9,7 +9,7 @@ import inspect
 import logging
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable
+from typing import TYPE_CHECKING, Any, Callable, Sequence
 
 if TYPE_CHECKING:
     from tff.core.adapter import PipelineAdapter
@@ -217,7 +217,7 @@ def load_plugin_module_or_file(
 
 
 def load_plugins(
-    plugins: list[str | Path],
+    plugins: Sequence[str | Path],
     project_root: Path | None = None,
     registry: CheckRegistry | None = None,
 ) -> list[CheckDefinition]:

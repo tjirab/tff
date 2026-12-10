@@ -27,9 +27,10 @@ def collect_dataform_rules_findings(
     chunk_size: int | None = None,
 ) -> list[LintFinding]:
     """Collect findings for all registered model-level rules."""
+    resolved_config = config or FitnessFunctionsConfig()
     findings: list[LintFinding] = []
     for rule_def in registry.model_rules():
-        findings.extend(rule_def.run(models, config=config, chunk_size=chunk_size))
+        findings.extend(rule_def.run(models, config=resolved_config, chunk_size=chunk_size))
     return findings
 
 
@@ -50,7 +51,7 @@ def run_all_checks(
 ) -> tuple[list[LintFinding], int, list[str]]:
     project_root = project_root or Path.cwd()
     if config is None:
-        first_root = project_root[0] if isinstance(project_root, (list, tuple)) else project_root
+        first_root = project_root if isinstance(project_root, Path) else project_root[0]
         config = load_fitness_config(Path(first_root))
 
     resolved_workers = workers if workers is not None else getattr(config, "workers", None)

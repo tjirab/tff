@@ -6,6 +6,7 @@ import logging
 from pathlib import Path
 from typing import Sequence
 
+from sqlmesh.core.console import LinterConsole
 from sqlmesh.core.context import Context
 from sqlmesh.core.linter.definition import AnnotatedRuleViolation
 
@@ -32,8 +33,8 @@ CHECK_COLLECTORS = {
 }
 
 
-class _SilentLinterConsole:
-    def show_linter_violations(self, *args, **kwargs) -> None:
+class _SilentLinterConsole(LinterConsole):
+    def show_linter_violations(self, *args: object, **kwargs: object) -> None:
         return None
 
 
@@ -58,10 +59,10 @@ def collect_sqlmesh_findings(
         if model.kind.is_symbolic:
             continue
 
-        if norm_scoped is not None:
+        if scoped_models is not None and norm_scoped is not None:
             m_name_str = str(model.name)
             if (
-                m_name_str not in scoped_models  # type: ignore[operator]
+                m_name_str not in scoped_models
                 and normalize_model_name(m_name_str) not in norm_scoped
             ):
                 continue
@@ -169,13 +170,13 @@ def _run_collector_safely(
     if c_def is not None:
         dag_res = apply_severity_override(dag_res, c_def.get_configured_severity(config))
 
-    if norm_scoped is not None:
+    if scoped_models is not None and norm_scoped is not None:
         return [
             f
             for f in dag_res
             if f.model
             and (
-                f.model in scoped_models  # type: ignore[operator]
+                f.model in scoped_models
                 or normalize_model_name(str(f.model)) in norm_scoped
             )
         ]
@@ -339,7 +340,9 @@ def run_all_checks(
             findings.extend(collect_sqlmesh_findings(context, config=config, scoped_models=scoped_models))
 
         mapped_models = (
-            models if models is not None else map_sqlmesh_context_models(context)
+            models
+            if models is not None
+            else (map_sqlmesh_context_models(context) if context is not None else {})
         )
 
         for check_name, collector in CHECK_COLLECTORS.items():
@@ -364,7 +367,7 @@ def run_all_checks(
 
         model_rules_requested = any(
             normalize_check_name(c) == "rules"
-            or (registry.get(c) is not None and registry.get(c).scope == "model")
+            or ((c_def := registry.get(c)) is not None and c_def.scope == "model")
             for c in checks
         )
 

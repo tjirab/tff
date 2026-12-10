@@ -28,7 +28,10 @@ def collect_dependency_graph_findings(
             continue
 
         from tff.core.utils.paths import get_layer_from_path
-        layer = get_layer_from_path(model.path, layer_order=graph_config.order if hasattr(graph_config, "order") else config.layers.order)
+
+        custom_order = getattr(graph_config, "order", None)
+        layer_order = custom_order if isinstance(custom_order, list) else config.layers.order
+        layer = get_layer_from_path(model.path, layer_order=layer_order)
         if not graph_config.should_run(layer):
             continue
 

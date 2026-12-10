@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal, Sequence
+from typing import Any, Literal, Sequence, cast
 
 from rich.console import Console
 from rich.style import Style
@@ -82,7 +82,7 @@ def _format_file_reference(
     display = display_text if display_text is not None else (f"{path}:{line}" if line is not None else path)
     link_url = Path(path).resolve().as_uri() if path else ""
 
-    return Text(display, style=Style(link=link_url) if link_url else None)
+    return Text(display, style=cast("str | Style", Style(link=link_url) if link_url else None))
 
 
 def _format_connascence_tag(category_str: str) -> str:
@@ -230,16 +230,16 @@ def group_findings_by_model(
 
         finding_entries.append((primary_node, finding))
 
-        if norm_path:
-            p = Path(norm_path)
+        if path_node is not None:
+            p = Path(path_node[1])
             stem = p.stem
             stem_to_items[stem].append(path_node)
             parent_dir = p.parent.name
             if parent_dir:
                 qualified_to_items[(parent_dir, stem)].append(path_node)
 
-        if norm_name:
-            parts = norm_name.split(".")
+        if name_node is not None:
+            parts = name_node[1].split(".")
             stem = parts[-1]
             stem_to_items[stem].append(name_node)
             if len(parts) >= 2:
@@ -406,7 +406,7 @@ def render_lint_report(
 
         check_name = finding.check
         docs_url = registry.get_docs_url(check_name)
-        rule_cell = Text(check_name, style=f"link {docs_url}" if docs_url else None)
+        rule_cell = Text(check_name, style=cast("str | Style", f"link {docs_url}" if docs_url else None))
 
         category = CONNASCENCE_CATEGORIES.get(check_name, "")
         coupling_str = _format_connascence_tag(category)
@@ -462,7 +462,7 @@ def render_lint_report(
         f for f in findings if f.check in ("sqlcomplexity", "sql_complexity") and f.model
     ]
     if complexity_findings:
-        m_name = normalize_model_name(complexity_findings[0].model)
+        m_name = normalize_model_name(complexity_findings[0].model or "")
         console.print(
             f"[dim]● Tip: Run 'tff explain sqlcomplexity --model {m_name}' to inspect decision points.[/dim]"
         )

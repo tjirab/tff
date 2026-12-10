@@ -29,9 +29,10 @@ def collect_dbt_rules_findings(
     chunk_size: int | None = None,
 ) -> list[LintFinding]:
     """Collect findings for all registered model-level rules."""
+    resolved_config = config or FitnessFunctionsConfig()
     findings: list[LintFinding] = []
     for rule_def in registry.model_rules():
-        findings.extend(rule_def.run(models, config=config, chunk_size=chunk_size))
+        findings.extend(rule_def.run(models, config=resolved_config, chunk_size=chunk_size))
     return findings
 
 
@@ -59,17 +60,22 @@ def run_all_checks(
 
     # Parse and load manifest.json if models not already provided
     if models is None:
-        load_kwargs: dict[str, object] = {
-            "dialect": dialect,
-            "max_workers": resolved_workers,
-            "config": config,
-        }
+        target_root = roots if len(roots) > 1 else primary_root
         if manifest_path is not None:
-            load_kwargs["manifest_path"] = manifest_path
-        models = load_dbt_models(
-            roots if len(roots) > 1 else primary_root,
-            **load_kwargs,  # type: ignore[arg-type]
-        )
+            models = load_dbt_models(
+                target_root,
+                dialect=dialect,
+                max_workers=resolved_workers,
+                config=config,
+                manifest_path=manifest_path,
+            )
+        else:
+            models = load_dbt_models(
+                target_root,
+                dialect=dialect,
+                max_workers=resolved_workers,
+                config=config,
+            )
 
     findings, selected = registry.run_checks(
         models=models,

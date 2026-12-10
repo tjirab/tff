@@ -213,7 +213,7 @@ _TEMPORAL_DATE_FUNCTIONS = (
 
 
 def resolve_expression_type(
-    expr: exp.Expression | None,
+    expr: exp.Expr | None,
     scope: Scope,
     resolver: ModelTypeResolver,
     depth: int = 0,
@@ -307,13 +307,15 @@ def resolve_expression_type(
                 col_type = resolver.find_column_type(src, col_name)
                 if col_type:
                     return col_type
-            elif isinstance(src, Scope) and hasattr(src.expression, "selects"):
-                for sel in src.expression.selects:
-                    if sel.alias_or_name.lower() == col_name:
-                        inner = sel.this if isinstance(sel, exp.Alias) else sel
-                        col_type = resolve_expression_type(inner, src, resolver, depth + 1)
-                        if col_type:
-                            return col_type
+            elif isinstance(src, Scope):
+                selects = getattr(src.expression, "selects", None)
+                if isinstance(selects, (list, tuple)):
+                    for sel in selects:
+                        if sel.alias_or_name.lower() == col_name:
+                            inner = sel.this if isinstance(sel, exp.Alias) else sel
+                            col_type = resolve_expression_type(inner, src, resolver, depth + 1)
+                            if col_type:
+                                return col_type
         return None
 
     return None
@@ -360,13 +362,14 @@ def collect_join_type_parity_findings(
         except Exception:
             scopes = []
 
+        resolved_severity = rule_config.severity or "error"
         if not scopes:
             # Fallback: search joins directly on the parsed expression
             main_joins = parsed.find_all(exp.Join)
             dummy_scope = Scope(parsed)
             for j in main_joins:
                 _check_join_node(
-                    j, dummy_scope, resolver, equivalent_types, model, rule_config.severity, findings, seen_violations
+                    j, dummy_scope, resolver, equivalent_types, model, resolved_severity, findings, seen_violations
                 )
             continue
 
@@ -374,7 +377,7 @@ def collect_join_type_parity_findings(
             joins = scope.expression.args.get("joins", [])
             for join in joins:
                 _check_join_node(
-                    join, scope, resolver, equivalent_types, model, rule_config.severity, findings, seen_violations
+                    join, scope, resolver, equivalent_types, model, resolved_severity, findings, seen_violations
                 )
 
     return findings
@@ -448,12 +451,14 @@ def _check_join_node(
                 left_type: str | None = None
                 if isinstance(left_src, exp.Table):
                     left_type = resolver.find_column_type(left_src, col_name)
-                elif isinstance(left_src, Scope) and hasattr(left_src.expression, "selects"):
-                    for sel in left_src.expression.selects:
-                        if sel.alias_or_name.lower() == col_name:
-                            inner = sel.this if isinstance(sel, exp.Alias) else sel
-                            left_type = resolve_expression_type(inner, left_src, resolver)
-                            break
+                elif isinstance(left_src, Scope):
+                    selects = getattr(left_src.expression, "selects", None)
+                    if isinstance(selects, (list, tuple)):
+                        for sel in selects:
+                            if sel.alias_or_name.lower() == col_name:
+                                inner = sel.this if isinstance(sel, exp.Alias) else sel
+                                left_type = resolve_expression_type(inner, left_src, resolver)
+                                break
 
                 if left_type and not are_types_equivalent(left_type, right_type, equivalent_types):
                     left_repr = getattr(left_src, "name", "left_table") if isinstance(left_src, exp.Table) else "left_table"
