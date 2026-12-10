@@ -24,16 +24,17 @@ def run_all_checks(
     chunk_size: int | None = None,
 ) -> tuple[list[LintFinding], int, list[str]]:
     """Run all enabled tff rules and DAG checks against a Bruin project."""
-    project_root = project_root or Path.cwd()
+    from tff.core.adapter import normalize_project_roots
+
+    roots = normalize_project_roots(project_root or Path.cwd())
     if config is None:
-        first_root = project_root[0] if isinstance(project_root, (list, tuple)) else project_root
-        config = load_fitness_config(Path(first_root))
+        config = load_fitness_config(roots[0])
 
     resolved_workers = workers if workers is not None else getattr(config, "workers", None)
 
     if models is None:
         models = load_bruin_models(
-            project_root,
+            roots,
             manifest_path=manifest_path,
             dialect=dialect,
             max_workers=resolved_workers,

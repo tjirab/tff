@@ -584,27 +584,26 @@ def load_bruin_models(
     config: FitnessFunctionsConfig | None = None,
 ) -> dict[str, ModelRepresentation]:
     """Load Bruin assets via precompiled JSON, local CLI parsing, or static source parsing."""
-    if isinstance(project_root, (list, tuple)):
-        if len(project_root) == 1:
-            project_root = Path(project_root[0])
-        else:
-            merged: dict[str, ModelRepresentation] = {}
-            for root in project_root:
-                merged.update(
-                    load_bruin_models(
-                        Path(root),
-                        manifest_path=manifest_path,
-                        dialect=dialect,
-                        max_workers=max_workers,
-                        config=config,
-                    )
-                )
-            _resolve_dependencies_keys(merged)
-            return merged
-
+    from tff.core.adapter import normalize_project_roots
     from tff.core.parallel import precompute_model_asts
 
-    root_path = Path(project_root)
+    roots = normalize_project_roots(project_root)
+    if len(roots) > 1:
+        merged: dict[str, ModelRepresentation] = {}
+        for root in roots:
+            merged.update(
+                load_bruin_models(
+                    root,
+                    manifest_path=manifest_path,
+                    dialect=dialect,
+                    max_workers=max_workers,
+                    config=config,
+                )
+            )
+        _resolve_dependencies_keys(merged)
+        return merged
+
+    root_path = roots[0]
 
     # Tier 1: Explicit precompiled JSON manifest
     manifest_file = _find_manifest_file(manifest_path, root_path)
