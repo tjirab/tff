@@ -38,7 +38,10 @@ from tff.core.config import FitnessFunctionsConfig, load_fitness_config, safe_mo
 from tff.core.exceptions import TffManifestError, TffManifestNotFoundError, TffProviderError
 from tff.core.health import _domain_key, calculate_domain_health, calculate_health_scores
 from tff.core.registry import registry
-from tff.core.rules.classification_macros import ClassificationMacros
+from tff.core.rules.classification_macros import (
+    ClassificationMacros,
+    strip_model_block as strip_classification_block,
+)
 from tff.core.rules.environment_agnostic_references import EnvironmentAgnosticReferences
 from tff.core.rules.filename_equals_modelname import FilenameEqualsModelname
 from tff.core.rules.metadata import (
@@ -48,7 +51,10 @@ from tff.core.rules.metadata import (
     NoMissingOwner,
     NoMissingUniqueValues,
 )
-from tff.core.rules.sql_complexity import SqlComplexity
+from tff.core.rules.sql_complexity import (
+    SqlComplexity,
+    strip_model_block as strip_complexity_block,
+)
 from tff.core.utils.jinja import clean_bruin_for_parsing, clean_jinja_for_parsing
 from tff.core.utils.paths import (
     get_layer_and_domain,
@@ -88,6 +94,8 @@ SELECT id, '@today' AS lbl, '{{ start_date }}' AS dt FROM staging.stg_orders
     assert "@bruin" not in stripped
     assert "SELECT id" in stripped
     assert clean_bruin_for_parsing(raw) == stripped
+    assert strip_classification_block(raw) == stripped
+    assert strip_complexity_block(raw) == stripped
 
     cleaned = clean_jinja_for_parsing(stripped, provider="bruin")
     assert "__sqlmesh_macro__" not in cleaned
@@ -689,6 +697,57 @@ def test_bruin_multi_project_loading(tmp_path: Path, monkeypatch: pytest.MonkeyP
     merged = load_bruin_models([p1, p2])
     assert set(merged) == {"staging.stg_a", "marts.fct_b"}
     assert merged["marts.fct_b"].depends_on == {"staging.stg_a"}
+
+
+@pytest.mark.parametrize(
+    "mode",
+    ["multi_pipeline_static", "multi_pipeline_cli", "multi_root"],
+)
+def test_bruin_cross_pipeline_collision_preserved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    p1 = tmp_path / "p1"
+    p2 = tmp_path / "p2"
+    _write_file(p1 / "pipeline.yml", "name: p1\n")
+    _write_file(p2 / "pipeline.yml", "name: p2\n")
+    _write_file(p1 / "assets" / "users.sql", "SELECT 1\n")
+    _write_file(p2 / "assets" / "users.sql", "SELECT 2\n")
+
+    if mode == "multi_pipeline_static":
+        monkeypatch.setenv("TFF_DISABLE_BRUIN_CLI_COMPILATION", "1")
+        models = load_bruin_models(tmp_path)
+        assert set(models) == {"users", "users (p2/assets/users.sql)"}
+    elif mode == "multi_pipeline_cli":
+        monkeypatch.delenv("TFF_SAFE_MODE", raising=False)
+        monkeypatch.delenv("TFF_DISABLE_BRUIN_CLI_COMPILATION", raising=False)
+
+        def _fake_run(_cmd: list[str], **kwargs: object) -> MagicMock:
+            cwd = Path(str(kwargs["cwd"]))
+            sql = "SELECT 1" if cwd == p1 else "SELECT 2"
+            payload = {
+                "assets": [
+                    {
+                        "name": "users",
+                        "type": "duckdb.sql",
+                        "definition_file": {"path": "assets/users.sql"},
+                        "executable_file": {"path": "assets/users.sql", "content": sql},
+                    }
+                ]
+            }
+            return MagicMock(returncode=0, stdout=json.dumps(payload))
+
+        with (
+            patch("tff.bruin.manifest.shutil.which", return_value="/usr/local/bin/bruin"),
+            patch("tff.bruin.manifest.subprocess.run", side_effect=_fake_run),
+        ):
+            models = load_bruin_models(tmp_path)
+        assert set(models) == {"users", "users (p2/assets/users.sql)"}
+    else:
+        monkeypatch.setenv("TFF_DISABLE_BRUIN_CLI_COMPILATION", "1")
+        models = load_bruin_models([p1, p2])
+        assert set(models) == {"users", f"users ({(p2 / 'assets' / 'users.sql').resolve()})"}
+
+    assert {m.query for m in models.values()} == {"SELECT 1", "SELECT 2"}
 
 
 @pytest.mark.parametrize(

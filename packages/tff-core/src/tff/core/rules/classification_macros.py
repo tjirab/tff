@@ -6,15 +6,14 @@ import re
 
 from tff.core.model import ModelRepresentation
 from tff.core.rules.base import Rule, RuleViolation
+from tff.core.utils.jinja import clean_bruin_for_parsing
 from tff.core.utils.paths import get_layer_from_path
 
 MODEL_BLOCK_PATTERN = re.compile(r"^MODEL\s*\(.*?\)\s*;", re.DOTALL | re.IGNORECASE)
-BRUIN_BLOCK_PATTERN = re.compile(r"/\*\s*@bruin\b.*?@bruin\s*\*/", re.DOTALL)
 
 
 def strip_model_block(sql: str) -> str:
-    stripped = MODEL_BLOCK_PATTERN.sub("", sql)
-    return BRUIN_BLOCK_PATTERN.sub("", stripped).strip()
+    return clean_bruin_for_parsing(MODEL_BLOCK_PATTERN.sub("", sql))
 
 
 def _case_as_column_pattern(columns: dict[str, str]) -> re.Pattern[str]:

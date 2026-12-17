@@ -204,9 +204,12 @@ def clean_jinja_for_parsing(sql: str, provider: str | None = None) -> str:
     return sql
 
 
+BRUIN_SQL_HEADER_RE = re.compile(r"/\*\s*@bruin\b(.*?)@bruin\s*\*/", re.DOTALL)
+
+
 def clean_bruin_for_parsing(sql: str) -> str:
     """Strip /* @bruin ... @bruin */ metadata blocks from Bruin SQL assets."""
-    return re.sub(r"/\*\s*@bruin\b.*?@bruin\s*\*/", "", sql, flags=re.DOTALL).strip()
+    return BRUIN_SQL_HEADER_RE.sub("", sql).strip()
 
 
 def _strip_balanced_block(text: str, keyword: str) -> str:

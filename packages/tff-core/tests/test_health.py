@@ -1067,6 +1067,16 @@ def test_health_score_calibration_fixed_graph_snapshots(
                 "Project-level": {"label": "Project-level", "score": 0.0, "models_checked": 1, "issues": 1, "errors": 1},
             },
         ),
+        (
+            ["assets/analytics/report.R", "assets/analytics/helper.r"],
+            False,
+            [
+                ("banselectstar", "error", "err", "helper", "assets/analytics/helper.r"),
+            ],
+            {
+                "assets/analytics": {"label": "analytics", "score": 50.0, "models_checked": 2, "issues": 1, "errors": 1},
+            },
+        ),
     ],
 )
 def test_calculate_domain_health_parametrized(
