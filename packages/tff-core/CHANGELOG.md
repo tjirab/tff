@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.2.1](https://github.com/tjirab/tff/compare/v1.2.0...v1.2.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **bruin:** block bruin CLI subprocess under --safe-mode ([#538](https://github.com/tjirab/tff/issues/538)) ([dd96eb3](https://github.com/tjirab/tff/commit/dd96eb356713cb9b120c11ecbb5df53c6bd54a4e))
+
+
+### Performance Improvements
+
+* **bruin:** resolve asset file_path once per asset in _parse_pipeline_json ([#539](https://github.com/tjirab/tff/issues/539)) ([9d159d1](https://github.com/tjirab/tff/commit/9d159d13b8ba914b1680364eb5f4b5b099042f96))
+
+
+### Documentation
+
+* **bruin:** add Bruin references to secondary docs and CLI help strings ([#535](https://github.com/tjirab/tff/issues/535)) ([0328778](https://github.com/tjirab/tff/commit/03287783f0df47a785d76b1f0463f6980e5b43a8))
+
 ## [1.2.0](https://github.com/tjirab/tff/compare/v1.1.0...v1.2.0) (2026-12-10)
 
 
