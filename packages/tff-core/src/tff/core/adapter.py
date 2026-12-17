@@ -7,7 +7,7 @@ import os
 import re
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Iterator, Sequence
 
 import yaml
 
@@ -358,27 +358,43 @@ def is_bruin_project(project_root: Path) -> bool:
     return False
 
 
+_MAX_PROVIDER_DETECTION_FILES = 30
+
+
+def _iter_pruned_files(base_dir: Path, extensions: tuple[str, ...]) -> Iterator[Path]:
+    """Yield files under base_dir matching extensions, pruning _SKIP_DIRS and dot-directories."""
+    for root, dirs, filenames in os.walk(base_dir):
+        dirs[:] = sorted(
+            d for d in dirs if d not in _SKIP_DIRS and not d.startswith(".")
+        )
+        for fname in sorted(filenames):
+            if not fname.lower().endswith(extensions):
+                continue
+            file_path = Path(root) / fname
+            if file_path.is_file():
+                yield file_path
+
+
 def _detect_provider_from_models(project_root: Path) -> str | None:
     """Disambiguate or detect provider by inspecting files under models/ or assets/."""
     assets_dir = project_root / "assets"
     if assets_dir.is_dir():
+        checked_assets = 0
         try:
-            for root, dirs, filenames in os.walk(assets_dir):
-                dirs[:] = sorted(
-                    d for d in dirs if d not in _SKIP_DIRS and not d.startswith(".")
-                )
-                for fname in sorted(filenames):
-                    lower = fname.lower()
-                    if not lower.endswith((".asset.yml", ".asset.yaml", ".sql", ".py", ".r")):
-                        continue
-                    file_path = Path(root) / fname
-                    if not file_path.is_file():
-                        continue
-                    if lower.endswith((".asset.yml", ".asset.yaml")):
-                        return "bruin"
+            for file_path in _iter_pruned_files(
+                assets_dir, (".asset.yml", ".asset.yaml", ".sql", ".py", ".r")
+            ):
+                if file_path.name.lower().endswith((".asset.yml", ".asset.yaml")):
+                    return "bruin"
+                checked_assets += 1
+                if checked_assets > _MAX_PROVIDER_DETECTION_FILES:
+                    break
+                try:
                     content = file_path.read_text(encoding="utf-8", errors="ignore")
-                    if "@bruin" in content:
-                        return "bruin"
+                except OSError:
+                    continue
+                if "@bruin" in content:
+                    return "bruin"
         except OSError:
             pass
 
@@ -389,43 +405,36 @@ def _detect_provider_from_models(project_root: Path) -> str | None:
     sqlmesh_score = 0
     dbt_score = 0
     checked_files = 0
-    max_files = 30
 
-    candidate_files: list[Path] = []
     try:
-        for ext in ("*.sql", "*.py"):
-            candidate_files.extend(models_dir.rglob(ext))
+        for file_path in _iter_pruned_files(models_dir, (".sql", ".py")):
+            checked_files += 1
+            if checked_files > _MAX_PROVIDER_DETECTION_FILES:
+                break
+
+            try:
+                content = file_path.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+
+            # SQLMesh indicators: MODEL statement or @model decorator
+            is_sqlmesh_model = bool(
+                re.search(r"(?:^|\s)MODEL\s*\(", content, re.IGNORECASE)
+                or re.search(r"@model\b", content)
+                or re.search(r"\bfrom\s+sqlmesh\.core\.model\s+import\s+model\b", content)
+            )
+
+            # dbt indicators: Jinja config(), ref(), or source()
+            is_dbt_model = bool(
+                re.search(r"\{\{\s*(config|ref|source)\s*\(", content)
+            )
+
+            if is_sqlmesh_model and not is_dbt_model:
+                sqlmesh_score += 1
+            elif is_dbt_model and not is_sqlmesh_model:
+                dbt_score += 1
     except OSError:
         return None
-
-    for file_path in candidate_files:
-        if not file_path.is_file():
-            continue
-        checked_files += 1
-        if checked_files > max_files:
-            break
-
-        try:
-            content = file_path.read_text(encoding="utf-8", errors="ignore")
-        except OSError:
-            continue
-
-        # SQLMesh indicators: MODEL statement or @model decorator
-        is_sqlmesh_model = bool(
-            re.search(r"(?:^|\s)MODEL\s*\(", content, re.IGNORECASE)
-            or re.search(r"@model\b", content)
-            or re.search(r"\bfrom\s+sqlmesh\.core\.model\s+import\s+model\b", content)
-        )
-
-        # dbt indicators: Jinja config(), ref(), or source()
-        is_dbt_model = bool(
-            re.search(r"\{\{\s*(config|ref|source)\s*\(", content)
-        )
-
-        if is_sqlmesh_model and not is_dbt_model:
-            sqlmesh_score += 1
-        elif is_dbt_model and not is_sqlmesh_model:
-            dbt_score += 1
 
     if sqlmesh_score > 0 and dbt_score == 0:
         return "sqlmesh"
