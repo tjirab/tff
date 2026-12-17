@@ -93,7 +93,7 @@ tff lint [--project PATH ...] [--config PATH] [--provider PROVIDER] [--manifest 
 
 * **`--project`** / **`-p`**: Path to your project root (default: current directory). Can be specified multiple times for multi-repo or multi-project dbt setups (e.g. `tff lint -p path/to/upstream -p path/to/downstream`).
 * **`--config`**: Path to `fitness_functions.yaml` (default: `fitness_functions.yaml`).
-* **`--provider`**: The pipeline engine provider: `auto`, `dbt`, `sqlmesh`, or `dataform` (default: `auto`).
+* **`--provider`**: The pipeline engine provider: `auto`, `dbt`, `sqlmesh`, `dataform`, or `bruin` (default: `auto`).
 * **`--manifest`**: Path to precompiled dbt `manifest.json` (default: auto-detected under `target/manifest.json`).
 * **`--dialect`**: The SQL dialect used by your data warehouse, used for SQL parsing checks (dbt only; default: auto-inferred).
 * **`--checks`**: Comma-separated list of active checks to execute.
@@ -108,7 +108,7 @@ tff health [--project PATH] [--config PATH] [--provider PROVIDER] [--manifest PA
 
 * **`--project`**: Path to your project root (default: current directory).
 * **`--config`**: Path to `fitness_functions.yaml` (default: `fitness_functions.yaml`).
-* **`--provider`**: The pipeline engine provider: `auto`, `dbt`, `sqlmesh`, or `dataform` (default: `auto`).
+* **`--provider`**: The pipeline engine provider: `auto`, `dbt`, `sqlmesh`, `dataform`, or `bruin` (default: `auto`).
 * **`--manifest`**: Path to precompiled dbt `manifest.json` (default: auto-detected under `target/manifest.json`).
 * **`--dialect`**: SQL dialect for parsing (dbt only; default: auto-inferred).
 * **`--fail-under`**: Exit non-zero when the overall health score (0–100) is below this threshold (default: `0.0`).

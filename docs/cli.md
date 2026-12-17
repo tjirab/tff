@@ -27,7 +27,7 @@ The CLI provides the following subcommands:
 ## 2. Global Conventions & Defaults
 
 * **Zero-Config Fallback**: If no `fitness_functions.yaml` is present, tff automatically infers standard architectural layer conventions (`staging` &rarr; `intermediate` &rarr; `core` &rarr; `marts`) and runs all baseline rules.
-* **Auto-Discovery**: tff automatically detects the project engine (`dbt`, `SQLMesh`, or `Dataform`) by inspecting configuration files (with content verification to eliminate false positives on generic `config.py` or `config.yaml`), falling back to `models/` syntax inspection, or respecting declarative `provider:` in `fitness_functions.yaml`.
+* **Auto-Discovery**: tff automatically detects the project engine (`dbt`, `SQLMesh`, `Dataform`, or `Bruin`) by inspecting configuration files (with content verification to eliminate false positives on generic `config.py` or `config.yaml`), falling back to `models/` / `assets/` syntax inspection, or respecting declarative `provider:` in `fitness_functions.yaml`.
 * **Parallel Execution**: AST parsing, duplicate CTE fingerprinting, and model rule checks execute across a worker pool in parallel (`--workers`, `TFF_WORKERS`, or `workers:` in config). Worker tasks are dynamically batched to minimize `ThreadPoolExecutor` scheduling overhead (configurable via `TFF_CHUNK_SIZE`).
 * **Persistent AST Caching**: Precomputed ASTs are persistently cached under `.tff_cache/ast` keyed by SQLGlot version, SQL dialect, and SQL SHA-256 hash for sub-second repeat runs. Disable with `--no-cache` or clear with `--clear-cache`.
 * **Local Run Logging**: Executions of `tff lint` and `tff health` automatically save run metrics to `.tff_logs/` in JSON format (retained for 60 days). Disable anytime with `--no-log` or `export TFF_NO_LOG=1`.
@@ -61,8 +61,8 @@ tff check [options]
 | `--fail-level` | `error`, `warning` | `error` | Exit with code `1` if findings at or above this severity exist. |
 | `--group-by` | `model`, `connascence` | `model` | How to group violations in the console report. |
 | `--dialect DIALECT` | String | (auto-inferred) | SQL dialect of models (e.g. `duckdb`, `snowflake`, `bigquery`). |
-| `--manifest PATH` | File Path | (auto-discovered) | Path to precompiled manifest (dbt `manifest.json` or Dataform `compilation_result.json`). |
-| `--fix` | Flag | `false` | Automatically fix safe violations (synchronizes SQLMesh and Dataform model name declarations with source file stems). |
+| `--manifest PATH` | File Path | (auto-discovered) | Path to precompiled manifest (dbt `manifest.json`, Dataform `compilation_result.json`, or Bruin `bruin internal parse-pipeline` JSON). |
+| `--fix` | Flag | `false` | Automatically fix safe violations (synchronizes SQLMesh, Dataform, and Bruin model/asset name declarations with source file stems). |
 | `--format` | `text`, `json`, `sarif`, `github` | `text` | Output format to stdout. |
 | `--json` | Flag | `false` | Shorthand for `--format json`. |
 | `--github-annotations` | Flag | (auto if CI) | Emit GitHub Actions workflow commands (`::error` / `::warning`) to stderr. |
@@ -188,7 +188,7 @@ tff action [options]
 | `--github-token TOKEN` | String | `$GITHUB_TOKEN` | GitHub API token for PR comments. |
 | `--base-ref REF` | String | (auto-detected) | Base branch reference to compare health score against (e.g. `main`). |
 | `--base-manifest PATH` | File Path | (none) | Path to precompiled baseline manifest for base branch comparison (e.g. dbt Cloud production manifest). |
-| `--manifest PATH` | File Path | (none) | Path to precompiled manifest or Dataform `compilation_result.json`. |
+| `--manifest PATH` | File Path | (none) | Path to precompiled manifest (dbt `manifest.json`, Dataform `compilation_result.json`, or Bruin `bruin internal parse-pipeline` JSON). |
 | `--diff-against-base` / `--no-diff-against-base` | Flag | `true` | Compute health score diff vs target branch in temporary worktree. |
 | `--annotations` / `--no-annotations` | Flag | `true` | Emit GitHub Actions workflow command annotations. |
 | `--annotations-level` | `all`, `errors-only` | `all` | Filter emitted GitHub Actions annotations by severity. |
@@ -429,7 +429,7 @@ tff explain sqlcomplexity --model stg_orders --json
 | Option | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `--model`, `-m` | String | (none) | Model name or SQL file path to inspect for decision points and complexity metrics. |
-| `--project`, `-p` | Path | `.` | Root directory of the dbt/SQLMesh project. |
+| `--project`, `-p` | Path | `.` | Root directory of the dbt, SQLMesh, Dataform, or Bruin project. |
 | `--config`, `-c` | Path | (none) | Path to fitness functions config file (`tff.yaml`). |
 | `--dialect` | String | `duckdb` | SQL dialect for parsing (e.g. `duckdb`, `snowflake`, `bigquery`, `postgres`). |
 

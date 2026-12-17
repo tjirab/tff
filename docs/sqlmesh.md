@@ -104,7 +104,7 @@ tff lint [--project PATH] [--config PATH] [--provider PROVIDER] [--checks CHECK,
 
 * **`--project`** / **`-p`**: Path to your project root (default: current directory). Can be specified multiple times for multi-repo SQLMesh environments (e.g. `tff lint -p path/to/project_a -p path/to/project_b`).
 * **`--config`**: Path to `fitness_functions.yaml` (default: `fitness_functions.yaml`).
-* **`--provider`**: The pipeline engine provider: `auto`, `dbt`, `sqlmesh`, or `dataform` (default: `auto`).
+* **`--provider`**: The pipeline engine provider: `auto`, `dbt`, `sqlmesh`, `dataform`, or `bruin` (default: `auto`).
 * **`--checks`**: Comma-separated list of checks (e.g., `layer_integrity,custom_exclusions`).
 * **`--fail-level`**: Exit non-zero when findings at or above this severity exist (`error` or `warning`, default: `error`).
 * **`--group-by`**: Changes report grouping format (`connascence` or `model`, default: `model`).
@@ -117,7 +117,7 @@ tff health [--project PATH] [--config PATH] [--provider PROVIDER] [--fail-under 
 
 * **`--project`**: Path to your project root (default: current directory).
 * **`--config`**: Path to `fitness_functions.yaml` (default: `fitness_functions.yaml`).
-* **`--provider`**: The pipeline engine provider: `auto`, `dbt`, `sqlmesh`, or `dataform` (default: `auto`).
+* **`--provider`**: The pipeline engine provider: `auto`, `dbt`, `sqlmesh`, `dataform`, or `bruin` (default: `auto`).
 * **`--fail-under`**: Exit non-zero when the overall health score (0–100) is below this threshold (default: `0.0`).
 * **`--scope`**: Restrict the report to models whose path starts with one or more given prefixes. Multiple prefixes are supported. Examples:
   ```bash
