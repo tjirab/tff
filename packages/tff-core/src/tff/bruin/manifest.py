@@ -15,13 +15,13 @@ import yaml
 
 from tff.core.config import SKIP_DIRS as _SKIP_DIRS
 from tff.core.model import ColumnRepresentation, ModelRepresentation, read_file_safe
+from tff.core.utils.jinja import BRUIN_SQL_HEADER_RE, clean_bruin_for_parsing
 
 if TYPE_CHECKING:
     from tff.core.config import FitnessFunctionsConfig
 
 logger = logging.getLogger(__name__)
 
-_SQL_HEADER_RE = re.compile(r"/\*\s*@bruin\b(.*?)@bruin\s*\*/", re.DOTALL)
 _PY_HEADER_RE = re.compile(
     r'(?:"""|\'\'\')\s*@bruin\b(.*?)@bruin\s*(?:"""|\'\'\')',
     re.DOTALL,
@@ -151,9 +151,31 @@ def _register_model(
     mapped[f"{key} ({rel})"] = model
 
 
+def _merge_models(
+    target: dict[str, ModelRepresentation],
+    incoming: dict[str, ModelRepresentation],
+    *,
+    base_dir: Path | None = None,
+    resolved_base_dir: Path | None = None,
+) -> None:
+    """Merge incoming model mapping into target, disambiguating colliding keys via _register_model."""
+    for key, model in incoming.items():
+        if key not in target:
+            target[key] = model
+            continue
+        file_path = Path(model.path) if model.path else Path(key)
+        _register_model(
+            target,
+            model,
+            file_path,
+            base_dir=base_dir,
+            resolved_base_dir=resolved_base_dir,
+        )
+
+
 def strip_bruin_header(sql: str) -> str:
     """Remove /* @bruin ... @bruin */ metadata comment blocks from a SQL asset."""
-    return _SQL_HEADER_RE.sub("", sql).strip()
+    return clean_bruin_for_parsing(sql)
 
 
 def _parse_yaml_mapping(raw_yaml: str) -> dict[str, Any]:
@@ -622,7 +644,7 @@ def _load_pipeline_from_sources(
             content = read_file_safe(asset_path)
             if content is None:
                 continue
-            match = _SQL_HEADER_RE.search(content)
+            match = BRUIN_SQL_HEADER_RE.search(content)
             if match:
                 asset_meta = _parse_yaml_mapping(match.group(1))
             elif not (pipeline_dir / "pipeline.yml").is_file() and not (
@@ -675,14 +697,15 @@ def load_bruin_models(
     if len(roots) > 1:
         merged: dict[str, ModelRepresentation] = {}
         for root in roots:
-            merged.update(
+            _merge_models(
+                merged,
                 load_bruin_models(
                     root,
                     manifest_path=manifest_path,
                     dialect=dialect,
                     max_workers=max_workers,
                     config=config,
-                )
+                ),
             )
         _resolve_dependencies_keys(merged)
         return merged
@@ -728,19 +751,30 @@ def load_bruin_models(
     if not pipeline_dirs:
         pipeline_dirs = [root_path]
 
+    resolved_root = root_path.resolve()
     models: dict[str, ModelRepresentation] = {}
     for p_dir in pipeline_dirs:
         # Tier 2: Local `bruin internal parse-pipeline` CLI
         cli_data = _compile_via_cli(p_dir)
         if cli_data:
             try:
-                models.update(_parse_pipeline_json(cli_data, p_dir, dialect=dialect))
+                _merge_models(
+                    models,
+                    _parse_pipeline_json(cli_data, p_dir, dialect=dialect),
+                    base_dir=root_path,
+                    resolved_base_dir=resolved_root,
+                )
                 continue
             except Exception as exc:
                 logger.debug("Failed to parse Bruin CLI output for %s: %s", p_dir, exc)
 
         # Tier 3: Static source parsing
-        models.update(_load_pipeline_from_sources(p_dir, dialect=dialect))
+        _merge_models(
+            models,
+            _load_pipeline_from_sources(p_dir, dialect=dialect),
+            base_dir=root_path,
+            resolved_base_dir=resolved_root,
+        )
 
     _resolve_dependencies_keys(models)
     precompute_model_asts(

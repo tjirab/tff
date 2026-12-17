@@ -845,7 +845,7 @@ def calculate_domain_health(
             base_dir = r / base
             if base_dir.is_dir():
                 for p in base_dir.rglob("*"):
-                    if p.is_file() and p.suffix in (".sql", ".sqlx", ".py", ".r"):
+                    if p.is_file() and p.suffix.lower() in (".sql", ".sqlx", ".py", ".r"):
                         rel = str(p.relative_to(r)).replace("\\", "/")
                         d_key = _domain_key(rel)
                         domain_models[d_key].add(rel)

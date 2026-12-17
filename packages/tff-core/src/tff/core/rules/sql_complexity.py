@@ -11,12 +11,12 @@ from sqlglot import parse_one
 
 from tff.core.model import ModelRepresentation
 from tff.core.rules.base import Rule, RuleViolation
+from tff.core.utils.jinja import clean_bruin_for_parsing
 
 if TYPE_CHECKING:
     from tff.core.report import Severity
 
 MODEL_BLOCK_PATTERN = re.compile(r"^MODEL\s*\(.*?\)\s*;", re.DOTALL | re.IGNORECASE)
-BRUIN_BLOCK_PATTERN = re.compile(r"/\*\s*@bruin\b.*?@bruin\s*\*/", re.DOTALL)
 
 
 @dataclass
@@ -100,8 +100,7 @@ class ComplexityInspection:
 
 
 def strip_model_block(sql: str) -> str:
-    stripped = MODEL_BLOCK_PATTERN.sub("", sql)
-    return BRUIN_BLOCK_PATTERN.sub("", stripped).strip()
+    return clean_bruin_for_parsing(MODEL_BLOCK_PATTERN.sub("", sql))
 
 
 def _extract_node_line_col(node: exp.Expr) -> tuple[int | None, int | None]:
