@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 import json
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -32,7 +33,7 @@ from tff.core.adapter import detect_provider, get_adapter, is_bruin_project
 from tff.core.autofix import apply_autofixes, sync_bruin_model_name
 from tff.core.checks.connascence_of_value import collect_connascence_of_value_findings
 from tff.core.cli import _explain_single_check, _format_provider_status_display, main
-from tff.core.config import FitnessFunctionsConfig, load_fitness_config
+from tff.core.config import FitnessFunctionsConfig, load_fitness_config, safe_mode_env
 from tff.core.exceptions import TffManifestError, TffManifestNotFoundError, TffProviderError
 from tff.core.health import _domain_key, calculate_domain_health, calculate_health_scores
 from tff.core.registry import registry
@@ -595,6 +596,75 @@ def test_bruin_tier2_cli_compilation(tmp_path: Path, monkeypatch: pytest.MonkeyP
 
     with patch("shutil.which", return_value=None):
         assert _compile_via_cli(tmp_path) is None
+
+
+@pytest.mark.parametrize(
+    ("mode", "expected_cli_called"),
+    [
+        ("safe_mode_pin", False),
+        ("env_1", False),
+        ("env_true", False),
+        ("disable_env", False),
+        ("env_0", True),
+    ],
+)
+def test_bruin_safe_mode_blocks_cli_and_falls_back_to_static(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mode: str,
+    expected_cli_called: bool,
+) -> None:
+    monkeypatch.delenv("TFF_DISABLE_BRUIN_CLI_COMPILATION", raising=False)
+    monkeypatch.delenv("TFF_SAFE_MODE", raising=False)
+    _write_file(tmp_path / "pipeline.yml", "name: safe_demo\n")
+    _write_file(
+        tmp_path / "assets" / "staging" / "stg_local.sql",
+        "/* @bruin\nname: staging.stg_local\n@bruin */\nSELECT 1 AS id\n",
+    )
+
+    cli_payload = {
+        "name": "safe_demo",
+        "assets": [
+            {
+                "name": "staging.stg_cli",
+                "type": "duckdb.sql",
+                "executable_file": {
+                    "path": "assets/staging/stg_cli.sql",
+                    "content": "SELECT 1 AS id",
+                },
+            }
+        ],
+    }
+
+    ctx = nullcontext()
+    if mode == "safe_mode_pin":
+        ctx = safe_mode_env(True)
+    elif mode == "env_1":
+        monkeypatch.setenv("TFF_SAFE_MODE", "1")
+    elif mode == "env_true":
+        monkeypatch.setenv("TFF_SAFE_MODE", "true")
+    elif mode == "disable_env":
+        monkeypatch.setenv("TFF_DISABLE_BRUIN_CLI_COMPILATION", "1")
+    elif mode == "env_0":
+        monkeypatch.setenv("TFF_SAFE_MODE", "0")
+
+    with (
+        ctx,
+        patch("tff.bruin.manifest.shutil.which", return_value="/usr/local/bin/bruin"),
+        patch(
+            "tff.bruin.manifest.subprocess.run",
+            return_value=MagicMock(returncode=0, stdout=json.dumps(cli_payload)),
+        ) as mock_run,
+    ):
+        models = load_bruin_models(tmp_path)
+        if expected_cli_called:
+            mock_run.assert_called_once()
+            assert "staging.stg_cli" in models
+        else:
+            mock_run.assert_not_called()
+            assert _compile_via_cli(tmp_path) is None
+            assert "staging.stg_local" in models
+            assert "staging.stg_cli" not in models
 
 
 def test_bruin_multi_project_loading(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

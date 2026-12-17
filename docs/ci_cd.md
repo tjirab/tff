@@ -213,7 +213,7 @@ dbt relies on Jinja macros, package dispatch (`dbt_utils`), and adapter configs 
 tff resolves Bruin projects via a 3-tier fallback strategy across both the feature branch and the temporary `main` baseline worktree:
 
 1. **Tier 1 (Precompiled Pipeline JSON)**: If `--manifest` (or `--base-manifest`) is provided, tff loads JSON produced by `bruin internal parse-pipeline`.
-2. **Tier 2 (On-the-Fly CLI Introspection)**: If `bruin` is available on `PATH` (and `TFF_DISABLE_BRUIN_CLI_COMPILATION` is not set), tff runs `bruin internal parse-pipeline` on the pipeline directory.
+2. **Tier 2 (On-the-Fly CLI Introspection)**: If `bruin` is available on `PATH` and neither `--safe-mode` (`TFF_SAFE_MODE=1`) nor `TFF_DISABLE_BRUIN_CLI_COMPILATION` is set, tff runs `bruin internal parse-pipeline` on the pipeline directory (falling back to Tier 3 static parsing otherwise).
 3. **Tier 3 (Zero-Tooling Static Parser)**: If neither a manifest nor the `bruin` CLI is available, tff parses `.bruin.yml`, `pipeline.yml`/`pipeline.yaml`, `@bruin` blocks in `.sql`/`.py`/`.r` assets, and `*.asset.yml`/`*.asset.yaml` files directly from source.
 
 Both branches evaluate automatically out of the box—supporting `only-changed: "true"`, `diff-against-base: "true"`, and `delta-only: "true"` without warehouse credentials or committing parsed manifests.

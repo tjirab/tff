@@ -417,7 +417,9 @@ def _find_manifest_file(
 
 def _compile_via_cli(pipeline_dir: Path) -> dict[str, Any] | None:
     """Attempt to parse a Bruin pipeline using `bruin internal parse-pipeline`."""
-    if os.environ.get("TFF_DISABLE_BRUIN_CLI_COMPILATION") in ("1", "true", "True"):
+    from tff.core.config import is_safe_mode
+
+    if is_safe_mode() or os.environ.get("TFF_DISABLE_BRUIN_CLI_COMPILATION") in ("1", "true", "True"):
         return None
 
     bruin_bin = shutil.which("bruin")
