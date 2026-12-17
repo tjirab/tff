@@ -373,13 +373,18 @@ def _build_model_representation(
     )
 
     resolved_path = resolved_file if resolved_file is not None else file_path.resolve()
+    effective_pipeline_dir = (
+        resolved_pipeline_dir
+        if resolved_pipeline_dir is not None
+        else (pipeline_dir.resolve() if pipeline_dir is not None else None)
+    )
     name = str(
         asset_meta.get("name")
         or _default_asset_name(
             file_path,
             pipeline_dir,
             resolved_file=resolved_path,
-            resolved_pipeline_dir=resolved_pipeline_dir,
+            resolved_pipeline_dir=effective_pipeline_dir,
         )
     )
     resolved_dialect = _resolve_dialect(dialect, asset_type, pipeline_settings)
@@ -397,9 +402,13 @@ def _build_model_representation(
         extra_meta["parameters"] = asset_meta["parameters"]
 
     query_text = sql_body if is_sql and sql_body is not None else ""
+    if effective_pipeline_dir is not None and not resolved_path.is_relative_to(effective_pipeline_dir):
+        model_path = ""
+    else:
+        model_path = str(resolved_path)
     return ModelRepresentation(
         name=name,
-        path=str(resolved_path),
+        path=model_path,
         dialect=resolved_dialect,
         is_symbolic=is_symbolic,
         is_external=is_external,
@@ -564,15 +573,31 @@ def _parse_pipeline_json(
 
 def _iter_asset_files(pipeline_dir: Path) -> list[Path]:
     """Collect candidate Bruin asset files inside a pipeline directory."""
+    resolved_dir = pipeline_dir.resolve()
     assets_dir = pipeline_dir / "assets"
     search_root = assets_dir if assets_dir.is_dir() else pipeline_dir
+    if not search_root.resolve().is_relative_to(resolved_dir):
+        logger.warning(
+            "Skipping Bruin assets directory '%s': path resolves outside pipeline directory '%s'.",
+            search_root,
+            pipeline_dir,
+        )
+        return []
     files: list[Path] = []
     for root, dirs, filenames in os.walk(search_root):
         dirs[:] = sorted(d for d in dirs if d not in _SKIP_DIRS and not d.startswith("."))
         for fname in sorted(filenames):
             lower = fname.lower()
             if lower.endswith((".sql", ".py", ".r", ".asset.yml", ".asset.yaml")):
-                files.append(Path(root) / fname)
+                candidate = Path(root) / fname
+                if not candidate.resolve().is_relative_to(resolved_dir):
+                    logger.warning(
+                        "Skipping Bruin asset '%s': path resolves outside pipeline directory '%s'.",
+                        candidate,
+                        pipeline_dir,
+                    )
+                    continue
+                files.append(candidate)
     return files
 
 
