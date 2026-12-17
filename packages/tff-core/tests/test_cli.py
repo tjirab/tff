@@ -3012,6 +3012,22 @@ def test_cli_safe_mode_venv_and_plugins(
     assert os.environ.get("TFF_SAFE_MODE") == env_val
 
 
+@pytest.mark.parametrize("subcommand", ["lint", "health", "docs", "action"])
+def test_cli_subcommand_help_mentions_bruin(
+    subcommand: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import re
+
+    with pytest.raises(SystemExit) as exc_info:
+        main([subcommand, "--help"])
+    assert exc_info.value.code == 0
+    help_text = re.sub(
+        r"(\w)-\s+(\w)", r"\1-\2", " ".join(capsys.readouterr().out.split())
+    )
+    assert "dbt, Dataform, and Bruin" in help_text
+    assert "Bruin parse-pipeline JSON" in help_text
+
+
 
 
 

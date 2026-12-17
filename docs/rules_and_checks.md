@@ -11,6 +11,7 @@ tff includes a focused, safe auto-fixer for model declarations. By running `tff 
 *   **[Filename Equals Model Name](#filename-equals-model-name-filename_equals_modelname)** (`filenameequalsmodelname`, `filename_equals_modelname`):
     *   **SQLMesh**: Updates the model name identifier in the `MODEL (name ...)` declaration block within `.sql` model files.
     *   **Dataform**: Updates or injects the `name: "..."` property inside the `config { ... }` declaration block within `.sqlx` files.
+    *   **Bruin**: Updates the `name:` field inside `@bruin` metadata blocks (in `.sql`, `.py`, and `.r` files) or YAML asset definitions (`.asset.yml`/`.asset.yaml`), preserving any schema qualification.
 
 ### Design Principles: Safe & Atomic Remediation
 
@@ -790,7 +791,7 @@ For SQLMesh projects, these rules run dynamically inside SQLMesh (e.g., `sqlmesh
 
 * **What it checks**:
   * Validates that the model's catalog identifier matches the stem of its source SQL file on disk.
-* **Auto-fix**: Supported via `tff lint --fix` to safely update the model declaration (`MODEL (name ...)` in SQLMesh or `config { name: "..." }` in Dataform) to match the file stem.
+* **Auto-fix**: Supported via `tff lint --fix` to safely update the model declaration (`MODEL (name ...)` in SQLMesh, `config { name: "..." }` in Dataform, or `name:` in Bruin assets) to match the file stem.
 * **How to configure**:
   Defined under `rules.filename_equals_modelname` in `fitness_functions.yaml`.
   ```yaml
@@ -1034,7 +1035,7 @@ tff info
 
 ## 5. Diagnostic Findings & Error Isolation (`rule_execution_error`)
 
-tff provides **per-model error isolation** during rule and check evaluation. When evaluating hundreds or thousands of models across large dbt, SQLMesh, or Dataform projects, individual models may occasionally fail during evaluation due to dialect-specific SQL syntax, AST parsing failures, unhandled exceptions in custom rule plugins, or corrupted project metadata.
+tff provides **per-model error isolation** during rule and check evaluation. When evaluating hundreds or thousands of models across large dbt, SQLMesh, Dataform, or Bruin projects, individual models may occasionally fail during evaluation due to dialect-specific SQL syntax, AST parsing failures, unhandled exceptions in custom rule plugins, or corrupted project metadata.
 
 Rather than aborting the entire evaluation run and discarding findings for all other models, tff isolates runtime failures to the specific model or check, allowing the rest of the project to complete evaluation.
 

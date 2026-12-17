@@ -12,7 +12,7 @@ tff is structured to separate the core, adapter-agnostic logic of parsing and ch
 flowchart TD
     subgraph CLI ["CLI & Orchestration"]
         TFF_CLI["Unified tff CLI<br/>(Provider Auto-Detection)"]
-        Legacy_CLI["tff-dbt / tff-sqlmesh / tff-dataform"]
+        Legacy_CLI["Legacy CLIs: tff-dbt / tff-sqlmesh / tff-dataform"]
         Config["fitness_functions.yaml<br/>(FitnessFunctionsConfig)"]
     end
 
@@ -35,6 +35,12 @@ flowchart TD
             DF_Parser["Manifest & AST Parser<br/>(JSON manifest / CLI / .sqlx)"]
             DF_Ad --> DF_Parser
         end
+
+        subgraph BR_Box ["Bruin Adapter (tff.bruin)"]
+            BR_Ad["BruinAdapter"]
+            BR_Parser["Pipeline & Asset Parser<br/>(parse-pipeline JSON / CLI / assets)"]
+            BR_Ad --> BR_Parser
+        end
     end
 
     subgraph Core ["tff.core Engine"]
@@ -56,6 +62,7 @@ flowchart TD
     DBT_Parser -->|"Maps nodes & tests"| Model
     SM_Loader -->|"Maps models & audits"| Model
     DF_Parser -->|"Maps actions & .sqlx"| Model
+    BR_Parser -->|"Maps assets & checks"| Model
 
     Model --> Rules
     Model --> Checks
@@ -71,7 +78,8 @@ flowchart TD
 2. **dbt Adapter (`tff.dbt`)**: Implements `DBTAdapter`. Parses compile-time artifacts (`manifest.json`) and resolves references, schemas, and tests, mapping them into `ModelRepresentation` objects.
 3. **SQLMesh Adapter (`tff.sqlmesh`)**: Implements `SqlmeshAdapter`. Connects directly to SQLMesh contexts, mapping native SQLMesh models into `ModelRepresentation` objects. It also provides `FitnessLoader` to dynamically wrap core rules into native `SqlMeshRule` classes for SQLMesh's built-in linter and CI workflows.
 4. **Dataform Adapter (`tff.dataform`)**: Implements `DataformAdapter`. Ingests Google Cloud Dataform projects via precompiled JSON manifests, CLI compilation (`dataform compile --json`), or direct static `.sqlx` AST parsing.
-5. **Custom Extensions & Adapters**: See the [Extending tff Guide](extending_tff.md) for how to implement proprietary rules, architectural DAG checks, and pipeline adapters.
+5. **Bruin Adapter (`tff.bruin`)**: Implements `BruinAdapter`. Ingests Bruin pipelines via precompiled `bruin internal parse-pipeline` JSON manifests, on-demand CLI introspection, or direct static parsing of `.bruin.yml`, `pipeline.yml`, and `assets/` files (`.sql`, `.py`, `.r`, `.asset.yml`).
+6. **Custom Extensions & Adapters**: See the [Extending tff Guide](extending_tff.md) for how to implement proprietary rules, architectural DAG checks, and pipeline adapters.
 
 
 ---
@@ -82,7 +90,7 @@ flowchart TD
 ├── pyproject.toml              # Root workspace settings
 ├── release-please-config.json  # Release Please configurations
 ├── packages/
-│   └── tff-core/               # Unified codebase (core, dbt, sqlmesh)
+│   └── tff-core/               # Unified codebase (core, dbt, sqlmesh, dataform, bruin)
 ```
 
 ---
@@ -303,7 +311,7 @@ To keep `tff` focused and reliable as it evolves, all contributions must adhere 
   * **Not an orchestrator**: Pipeline scheduling and execution belongs to Airflow, Dagster, or Cosmos.
 
 ### 2. Zero-Config First Run
-Any valid dbt, SQLMesh, or Dataform project must yield valuable insights out of the box with `tff check` without requiring manual configuration files. Smart defaults and automatic layer inference (`staging` → `intermediate` → `core` → `marts`) must always work.
+Any valid dbt, SQLMesh, Dataform, or Bruin project must yield valuable insights out of the box with `tff check` without requiring manual configuration files. Smart defaults and automatic layer inference (`staging` → `intermediate` → `core` → `marts`) must always work.
 
 ### 3. Actionability Over Identification
 Checks must never produce vague warnings. Every violation should include actionable remediation instructions (e.g., target layer recommendations, CTE deduplication guidance, or automated fixes via `tff autofix`).
@@ -331,7 +339,7 @@ Before submitting a new rule or check:
 
 - [ ] **Architectural Justification**: Does it target DAG coupling, layer violations, or logic duplication?
 - [ ] **False-Positive Ceiling**: Does it exhibit `< 1%` false positives on our corpus benchmark fixtures (`examples/minimal-*` and real-world projects)?
-- [ ] **Engine Parity**: Does it run consistently across dbt, SQLMesh, and Dataform via `tff.core.adapter.PipelineAdapter`?
+- [ ] **Engine Parity**: Does it run consistently across dbt, SQLMesh, Dataform, and Bruin via `tff.core.adapter.PipelineAdapter`?
 - [ ] **Actionable Remediation**: Does the error message or `--explain` provide concrete guidance or an autofix?
 - [ ] **Coverage**: 100% diff test coverage verified via `diff-cover`.
 - [ ] **Test Architecture**: Does the test suite adhere to "Pure Core, Thin Shell" decoupling, use `@pytest.mark.parametrize` for combinatorial cases, and avoid raw boilerplate via test factories?
