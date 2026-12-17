@@ -97,7 +97,7 @@ uvx --from "tff-core[bruin]" tff check      # or: pip install "tff-core[bruin]"
 | **Model Health Scoring** | Computes an objective repository health metric (0–100) and gates CI builds via `tff health --fail-under 80`. |
 | **CI/CD Pipeline Governance** | Official GitHub Action (`tjirab/tff@v1`) diffs PR changes against base branches, gates merges, and generates inline annotations. |
 | **Automated Remediation** | Safely synchronizes model name declarations to file stems via `tff lint --fix`. |
-| **Multi-Engine Support** | Native semantic analysis across dbt, SQLMesh, and Google Cloud Dataform projects without warehouse connection overhead (including zero-`sqlmesh` static parsing for declarative YAML/SQL projects). |
+| **Multi-Engine Support** | Native semantic analysis across dbt, SQLMesh, Google Cloud Dataform, and Bruin projects without warehouse connection overhead (including zero-`sqlmesh` static parsing for declarative YAML/SQL projects). |
 | **IDE & LSP Diagnostics** | Built-in `tff lsp --stdio` server and [VS Code extension](editors/vscode/README.md) surface findings inline while editing SQL models. |
 
 ---
@@ -120,7 +120,7 @@ Measured locally on Apple Silicon (macOS, Python 3.12); `.github/workflows/bench
 
 Complete specifications, configuration guides, and architectural documentation are available at [**tff.readthedocs.io**](https://tff.readthedocs.io/):
 
-- [**Getting Started & Integrations**](https://tff.readthedocs.io/): Guides for [dbt](https://tff.readthedocs.io/en/latest/dbt/), [SQLMesh](https://tff.readthedocs.io/en/latest/sqlmesh/), and [Dataform](https://tff.readthedocs.io/en/latest/dataform/).
+- [**Getting Started & Integrations**](https://tff.readthedocs.io/): Guides for [dbt](https://tff.readthedocs.io/en/latest/dbt/), [SQLMesh](https://tff.readthedocs.io/en/latest/sqlmesh/), [Dataform](https://tff.readthedocs.io/en/latest/dataform/), and [Bruin](https://tff.readthedocs.io/en/latest/bruin/).
 - [**Rules & Checks Reference**](https://tff.readthedocs.io/en/latest/rules_and_checks/): Catalog of architectural checks and linter rules.
 - [**CLI Reference Guide**](https://tff.readthedocs.io/en/latest/cli/): Command-line interface reference, options, and output formats (SARIF, JSON, HTML).
 - [**CI/CD & GitHub Actions**](https://tff.readthedocs.io/en/latest/ci_cd/): Automated PR governance with `tjirab/tff@v1` and pre-commit hooks.
@@ -133,7 +133,7 @@ Complete specifications, configuration guides, and architectural documentation a
 
 ## Security & Trust Model
 
-**Trust model:** By default locally, `tff` loads custom Python rules from `plugins:` or SQLMesh `linter/` directories and can invoke `dbt parse` / `dataform compile` when precompiled manifests are missing.
+**Trust model:** By default locally, `tff` loads custom Python rules from `plugins:` or SQLMesh `linter/` directories and can invoke `dbt parse` / `dataform compile` / `bruin internal parse-pipeline` when precompiled manifests are missing.
 
 **CI & Untrusted Repositories (`--safe-mode`):** Use `tff check --safe-mode` (alias `--no-plugins`, enabled by default via `safe-mode: "true"` in `tjirab/tff@v1`) when auditing untrusted pull requests. Safe mode blocks local Python `plugins:`, SQLMesh `config.py` / `linter/*.py`, target `.venv` injection, and compilation subprocesses, requiring precompiled manifests/YAML configs instead.
 
