@@ -28,13 +28,13 @@ How should `tff` architect AST parsing and caching to optimize throughput and re
 ## Considered Options
 
 1. **Two-Tier Cache (L1 In-Memory + L2 Content-Addressable Disk Cache) with Process Worker Pool**:
-   - In-memory dictionary for fast single-process re-evaluation.
-   - Content-addressable disk storage keyed on SHA-256 hashes of `(sqlglot_version, dialect, normalized_sql)`.
-   - Multi-process worker pool (`ProcessPoolExecutor`) for parallel parsing of uncached models.
+    - In-memory dictionary for fast single-process re-evaluation.
+    - Content-addressable disk storage keyed on SHA-256 hashes of `(sqlglot_version, dialect, normalized_sql)`.
+    - Multi-process worker pool (`ProcessPoolExecutor`) for parallel parsing of uncached models.
 2. **Sequential In-Memory Caching Only**:
-   - Cache ASTs in-memory during single process lifecycle; discard upon exit.
+    - Cache ASTs in-memory during single process lifecycle; discard upon exit.
 3. **Database-backed Cache (SQLite / DuckDB)**:
-   - Persist parsed ASTs or serialized graphs in a local SQLite/DuckDB database file.
+    - Persist parsed ASTs or serialized graphs in a local SQLite/DuckDB database file.
 
 ---
 

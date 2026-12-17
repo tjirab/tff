@@ -135,10 +135,10 @@ Documentation and pull requests must communicate with direct, objective, and eco
 1. **Omit Conversational Fluff**: Eliminate greetings, rhetorical questions, and marketing superlatives ("awesome", "supercharged", "magical").
 2. **Active, Declarative Tone**: State what a component does, why it exists, and how to verify it.
 3. **Structured Anatomy**: Every operational document should follow a predictable sequence:
-   - **Specification**: What does this module or pull request achieve?
-   - **Context**: What problem or architectural constraint necessitated it?
-   - **Implementation**: What concrete changes were introduced?
-   - **Verification**: How is correctness validated through automated tests?
+    - **Specification**: What does this module or pull request achieve?
+    - **Context**: What problem or architectural constraint necessitated it?
+    - **Implementation**: What concrete changes were introduced?
+    - **Verification**: How is correctness validated through automated tests?
 
 ---
 

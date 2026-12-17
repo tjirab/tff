@@ -92,12 +92,12 @@ Every built-in and custom check (`checks.<name>`) and rule (`rules.<name>`) supp
 
 * **Default severities**: Most checks and rules default to `error`. `duplicate_ctes` and `connascence_of_value` default to `warning`.
 * **Threshold-based checks & rules** (`dependency_graph`, `materialization_depth`, `sql_complexity`):
-  * When `severity` is **omitted**, findings follow the configured warn/fail thresholds (`warning` when exceeding the warn threshold, `error` when exceeding the fail threshold).
-  * When `severity` is **explicitly set** to `warning` or `error`, all findings emitted by that check or rule use the configured severity.
+    * When `severity` is **omitted**, findings follow the configured warn/fail thresholds (`warning` when exceeding the warn threshold, `error` when exceeding the fail threshold).
+    * When `severity` is **explicitly set** to `warning` or `error`, all findings emitted by that check or rule use the configured severity.
 * **Metadata sub-rules** (`rules.metadata`):
-  * Set `rules.metadata.severity` as the group default for all metadata checks (`owner`, `description`, `grain`, `not_null`, `unique_values`, `table`, `column`).
-  * Override individual sub-rules inline (e.g. `owner: { enabled: true, severity: warning }`) or at the top level (`rules.no_missing_owner: { severity: warning }`).
-  * Precedence: top-level rule (`rules.no_missing_<field>.severity`) > inline field (`rules.metadata.<field>.severity`) > group default (`rules.metadata.severity`) > built-in default (`error`).
+    * Set `rules.metadata.severity` as the group default for all metadata checks (`owner`, `description`, `grain`, `not_null`, `unique_values`, `table`, `column`).
+    * Override individual sub-rules inline (e.g. `owner: { enabled: true, severity: warning }`) or at the top level (`rules.no_missing_owner: { severity: warning }`).
+    * Precedence: top-level rule (`rules.no_missing_<field>.severity`) > inline field (`rules.metadata.<field>.severity`) > group default (`rules.metadata.severity`) > built-in default (`error`).
 * **Custom plugin checks & rules**: Both model-level plugin rules and DAG-level plugin checks honor `severity` configured under `rules.<id>` or `checks.<id>`.
 * **Execution errors**: `rule_execution_error` diagnostics always remain `error` and are never downgraded by a check's `severity` setting.
 
@@ -110,8 +110,8 @@ Architectural checks evaluate the structure, dependencies, and layout of your en
 ### Layer Integrity (`layer_integrity`)
 
 * **What it checks**:
-  * **Unidirectional Dependency Flow**: Ensures models in upstream layers do not depend on models in downstream layers (as defined by the index order in `layers.order`).
-  * **Mart Domain Isolation**: Ensures models within the `marts` layer (models/marts) do not depend on models in other domains within the `marts` layer (e.g., `models/marts/finance` cannot depend on `models/marts/marketing`).
+    * **Unidirectional Dependency Flow**: Ensures models in upstream layers do not depend on models in downstream layers (as defined by the index order in `layers.order`).
+    * **Mart Domain Isolation**: Ensures models within the `marts` layer (models/marts) do not depend on models in other domains within the `marts` layer (e.g., `models/marts/finance` cannot depend on `models/marts/marketing`).
 * **How to configure**:
   Defined under `checks.layer_integrity` in `fitness_functions.yaml`.
   ```yaml
@@ -133,7 +133,7 @@ Architectural checks evaluate the structure, dependencies, and layout of your en
 ### Custom Exclusions (`custom_exclusions`)
 
 * **What it checks**:
-  * Enforces custom dependency boundaries. It blocks defined layer/domain dependencies and supports specifying whitelist exceptions. Exclusions can be defined directly in `fitness_functions.yaml` or in a separate JSON file.
+    * Enforces custom dependency boundaries. It blocks defined layer/domain dependencies and supports specifying whitelist exceptions. Exclusions can be defined directly in `fitness_functions.yaml` or in a separate JSON file.
 * **How to configure**:
   Defined directly under `exclusions` and `allowed_exceptions` (or under `checks.custom_exclusions`) in `fitness_functions.yaml`:
   ```yaml
@@ -184,8 +184,8 @@ Architectural checks evaluate the structure, dependencies, and layout of your en
     ]
   }
   ```
-  * **`exclusions`**: A list of blocked dependencies. If a model in the `target_layer`/`target_domain` depends on a model in the `source_layer`/`source_domain` (which is the source of the dependency relation), a violation is raised. Omitting domain fields matches all domains in that layer.
-  * **`allowed_exceptions`**: Specific `model` → `dependency` pairs to allow even if they match an exclusion rule.
+    * **`exclusions`**: A list of blocked dependencies. If a model in the `target_layer`/`target_domain` depends on a model in the `source_layer`/`source_domain` (which is the source of the dependency relation), a violation is raised. Omitting domain fields matches all domains in that layer.
+    * **`allowed_exceptions`**: Specific `model` → `dependency` pairs to allow even if they match an exclusion rule.
 
 #### Metadata/Tag-driven Fallback
 
@@ -342,9 +342,9 @@ Enforces that two models contain the exact same set of dimension columns, regard
 ### Dependency Graph (`dependency_graph`)
 
 * **What it checks**:
-  * Monitors the DAG shape for high coupling. It tracks:
-    * **`fan_in` (Inward Coupling)**: The number of upstream models that *this* model directly depends on.
-    * **`fan_out` (Outward Coupling / Blast Radius)**: The number of downstream models that depend on this model.
+    * Monitors the DAG shape for high coupling. It tracks:
+        * **`fan_in` (Inward Coupling)**: The number of upstream models that *this* model directly depends on.
+        * **`fan_out` (Outward Coupling / Blast Radius)**: The number of downstream models that depend on this model.
 * **How to configure**:
   Defined under `checks.dependency_graph` in `fitness_functions.yaml`.
   ```yaml
@@ -356,18 +356,18 @@ Enforces that two models contain the exact same set of dimension columns, regard
       fan_in_warn: 10
       skip_layers: [staging]
   ```
-  * `fan_out_warn` (int, default: 15): Warn if a model's fan-out is higher than this value.
-  * `fan_out_fail` (int, default: 25): Fail (raise an error) if a model's fan-out is higher than this value.
-  * `fan_in_warn` (int, default: 10): Warn if a model's fan-in is higher than this value.
+    * `fan_out_warn` (int, default: 15): Warn if a model's fan-out is higher than this value.
+    * `fan_out_fail` (int, default: 25): Fail (raise an error) if a model's fan-out is higher than this value.
+    * `fan_in_warn` (int, default: 10): Warn if a model's fan-in is higher than this value.
 
 ---
 
 ### Materialization Depth (`materialization_depth`)
 
 * **What it checks**:
-  * Calculates the nesting depth of SQL models materialized as `view`. Views built on other views incur overhead.
-  * A view's depth is calculated recursively: `1 + max(depth of view dependencies)`.
-  * Non-views (e.g., `table`, `incremental`, or `seed` models) reset the depth calculation and have a depth of `0`.
+    * Calculates the nesting depth of SQL models materialized as `view`. Views built on other views incur overhead.
+    * A view's depth is calculated recursively: `1 + max(depth of view dependencies)`.
+    * Non-views (e.g., `table`, `incremental`, or `seed` models) reset the depth calculation and have a depth of `0`.
 * **How to configure**:
   Defined under `checks.materialization_depth` in `fitness_functions.yaml`.
   ```yaml
@@ -378,19 +378,19 @@ Enforces that two models contain the exact same set of dimension columns, regard
       max_depth_fail: 5
       skip_layers: [staging]
   ```
-  * `max_depth_warn` (int, default: 3): Warn if nesting depth exceeds this.
-  * `max_depth_fail` (int, default: 5): Raise an error if nesting depth exceeds this.
+    * `max_depth_warn` (int, default: 3): Warn if nesting depth exceeds this.
+    * `max_depth_fail` (int, default: 5): Raise an error if nesting depth exceeds this.
 
 ---
 
 ### Duplicate CTEs (`duplicate_ctes`)
 
 * **What it checks**:
-  * Identifies "Connascence of Algorithm" by flagging duplicate or near-identical transformation logic inside CTEs across different models.
-  * CTEs are parsed, canonicalized using `sqlglot` to ignore whitespace/formatting differences, and hashed.
-  * CTE extraction and fingerprinting run concurrently across a parallel worker pool for high-performance traversal on large DAGs.
-  * Only "complex" CTEs are checked. A CTE is complex if it has a minimum AST node count and contains a structural element (`JOIN`, `WHERE`, `GROUP BY`, `HAVING`, `WINDOW`, `CASE`, or `IF`).
-  * Centrally managed CTE transformation logic generated by shared macros (dbt Jinja macros, SQLMesh macros, or Dataform functions) is automatically detected and excluded from duplication findings when `ignore_macros: true` (default).
+    * Identifies "Connascence of Algorithm" by flagging duplicate or near-identical transformation logic inside CTEs across different models.
+    * CTEs are parsed, canonicalized using `sqlglot` to ignore whitespace/formatting differences, and hashed.
+    * CTE extraction and fingerprinting run concurrently across a parallel worker pool for high-performance traversal on large DAGs.
+    * Only "complex" CTEs are checked. A CTE is complex if it has a minimum AST node count and contains a structural element (`JOIN`, `WHERE`, `GROUP BY`, `HAVING`, `WINDOW`, `CASE`, or `IF`).
+    * Centrally managed CTE transformation logic generated by shared macros (dbt Jinja macros, SQLMesh macros, or Dataform functions) is automatically detected and excluded from duplication findings when `ignore_macros: true` (default).
 * **How to configure**:
   Defined under `checks.duplicate_ctes` in `fitness_functions.yaml`.
   ```yaml
@@ -408,21 +408,21 @@ Enforces that two models contain the exact same set of dimension columns, regard
 ### Connascence of Value (`connascence_of_value`)
 
 * **What it checks**:
-  * Identifies "Connascence of Value" by flagging literal values (strings, numbers) duplicated across multiple models.
-  * Only domain-meaning literals are checked. Structural and technical SQL literals are automatically excluded based on AST context:
-    * Literals inside `LIMIT` or `OFFSET` clauses.
-    * Data type parameters and precision/scale definitions (e.g. `DECIMAL(15, 2)`, `VARCHAR(255)`).
-    * Rounding and truncation precision/scale arguments (e.g. `ROUND(amount, 2)`, `TRUNC(amount, 2)`).
-    * String splitting delimiter and index arguments (e.g. `SPLIT_PART(email, '@', 2)`).
-    * Positional string slicing parameters (e.g. `SUBSTRING(name, 1, 10)`, `LEFT(name, 5)`, `RIGHT(name, 5)`).
-    * String concatenation operators (`||` / `DPipe`) and `CONCAT_WS` separators.
-    * Mathematical divisors in arithmetic division (e.g. `amount / 100.00` cents-to-dollars divisor).
-    * Subscript/bracket key and index access on semi-structured or array fields (e.g. `payload['status']`, `row[0]`).
-    * Semi-structured property and struct extraction functions (e.g. `GET(obj, 'status')`, `STRUCT_EXTRACT(data, 'status')`).
-  * Short punctuation characters (`|`, ` `, `-`, `_`, `/`, `:`) are ignored by default and configurable via `ignored_punctuation`.
-  * Tiny string literals can be excluded by setting `min_length` (e.g. `min_length: 3` to ignore `'0'`, `'-1'`, `''`, `'3'`).
-  * Project-specific literal escapes can be added to `ignored_values`.
-  * Grouping is case-insensitive for strings, but the original casing is preserved in the findings messages.
+    * Identifies "Connascence of Value" by flagging literal values (strings, numbers) duplicated across multiple models.
+    * Only domain-meaning literals are checked. Structural and technical SQL literals are automatically excluded based on AST context:
+        * Literals inside `LIMIT` or `OFFSET` clauses.
+        * Data type parameters and precision/scale definitions (e.g. `DECIMAL(15, 2)`, `VARCHAR(255)`).
+        * Rounding and truncation precision/scale arguments (e.g. `ROUND(amount, 2)`, `TRUNC(amount, 2)`).
+        * String splitting delimiter and index arguments (e.g. `SPLIT_PART(email, '@', 2)`).
+        * Positional string slicing parameters (e.g. `SUBSTRING(name, 1, 10)`, `LEFT(name, 5)`, `RIGHT(name, 5)`).
+        * String concatenation operators (`||` / `DPipe`) and `CONCAT_WS` separators.
+        * Mathematical divisors in arithmetic division (e.g. `amount / 100.00` cents-to-dollars divisor).
+        * Subscript/bracket key and index access on semi-structured or array fields (e.g. `payload['status']`, `row[0]`).
+        * Semi-structured property and struct extraction functions (e.g. `GET(obj, 'status')`, `STRUCT_EXTRACT(data, 'status')`).
+    * Short punctuation characters (`|`, ` `, `-`, `_`, `/`, `:`) are ignored by default and configurable via `ignored_punctuation`.
+    * Tiny string literals can be excluded by setting `min_length` (e.g. `min_length: 3` to ignore `'0'`, `'-1'`, `''`, `'3'`).
+    * Project-specific literal escapes can be added to `ignored_values`.
+    * Grouping is case-insensitive for strings, but the original casing is preserved in the findings messages.
 * **How to configure**:
   Defined under `checks.connascence_of_value` in `fitness_functions.yaml`.
   ```yaml
@@ -450,33 +450,33 @@ Enforces that two models contain the exact same set of dimension columns, regard
   ```
 
 * **How to Resolve**:
-  1. **Upstream Classification (Recommended)**: Evaluate and rename/classify the status once in a staging layer, exposing it downstream as a simple boolean flag:
-     ```sql
-     -- stg_users.sql
-     SELECT user_id, (status = 'premium_tier') AS is_premium FROM raw_users
-     
-     -- Downstream models
-     SELECT * FROM {{ ref('stg_users') }} WHERE is_premium
-     ```
-  2. **Classification Macros**: Encapsulate the comparison predicate or status value into a reusable macro, transforming Connascence of Value into weaker Connascence of Name:
-     ```sql
-     -- dbt macro or SQLMesh @macro
-     SELECT * FROM {{ ref('dim_users') }} WHERE {{ is_premium_tier('status') }}
-     ```
-  3. **Project-Level Variables**: Define the value as a project variable (e.g. in `dbt_project.yml` or SQLMesh config) for environment configurations or global thresholds, and reference it via Jinja:
-     ```sql
-     SELECT * FROM {{ ref('stg_users') }} WHERE status = '{{ var("premium_tier_name") }}'
-     ```
-  4. **Mapping Tables (Seeds)**: For larger sets of constants or multi-attribute categories (e.g., list of VIP email domains, country code lookups), load them via a seed CSV and perform a `JOIN` or `WHERE IN (SELECT ... FROM {{ ref('seed') }})`.
+    1. **Upstream Classification (Recommended)**: Evaluate and rename/classify the status once in a staging layer, exposing it downstream as a simple boolean flag:
+       ```sql
+       -- stg_users.sql
+       SELECT user_id, (status = 'premium_tier') AS is_premium FROM raw_users
+       
+       -- Downstream models
+       SELECT * FROM {{ ref('stg_users') }} WHERE is_premium
+       ```
+    2. **Classification Macros**: Encapsulate the comparison predicate or status value into a reusable macro, transforming Connascence of Value into weaker Connascence of Name:
+       ```sql
+       -- dbt macro or SQLMesh @macro
+       SELECT * FROM {{ ref('dim_users') }} WHERE {{ is_premium_tier('status') }}
+       ```
+    3. **Project-Level Variables**: Define the value as a project variable (e.g. in `dbt_project.yml` or SQLMesh config) for environment configurations or global thresholds, and reference it via Jinja:
+       ```sql
+       SELECT * FROM {{ ref('stg_users') }} WHERE status = '{{ var("premium_tier_name") }}'
+       ```
+    4. **Mapping Tables (Seeds)**: For larger sets of constants or multi-attribute categories (e.g., list of VIP email domains, country code lookups), load them via a seed CSV and perform a `JOIN` or `WHERE IN (SELECT ... FROM {{ ref('seed') }})`.
 
 ---
 
 ### Join Type Parity (`join_type_parity`)
 
 * **What it checks**:
-  * Validates data type parity for joined columns across SQL queries to eliminate **Connascence of Type (CoT)**.
-  * Walks join condition expressions (`ON left.col = right.col` and `USING (col)`), extracts columns on both sides, resolves their data types from project model metadata, and flags any incompatible type mismatches.
-  * Honors explicit casts (e.g. `CAST(id AS VARCHAR) = user_id`), infers return types of common scalar and wrapper functions (e.g. `LOWER`, `UPPER`, `TRIM`, `CONCAT`, `DATE_TRUNC`, `DATE`, `TIMESTAMP`, `COALESCE`, `IF`, `CASE`), and recognizes dialect-equivalent type families (e.g. `VARCHAR` ↔ `TEXT`, `INT` ↔ `BIGINT`).
+    * Validates data type parity for joined columns across SQL queries to eliminate **Connascence of Type (CoT)**.
+    * Walks join condition expressions (`ON left.col = right.col` and `USING (col)`), extracts columns on both sides, resolves their data types from project model metadata, and flags any incompatible type mismatches.
+    * Honors explicit casts (e.g. `CAST(id AS VARCHAR) = user_id`), infers return types of common scalar and wrapper functions (e.g. `LOWER`, `UPPER`, `TRIM`, `CONCAT`, `DATE_TRUNC`, `DATE`, `TIMESTAMP`, `COALESCE`, `IF`, `CASE`), and recognizes dialect-equivalent type families (e.g. `VARCHAR` ↔ `TEXT`, `INT` ↔ `BIGINT`).
 
 * **Why it matters (The "Why")**:
   Joining columns with mismatching data types (e.g. `VARCHAR` joined to `INTEGER`) causes dynamic type casting overhead across every processed row, disables database index and partition scans, or leads to runtime execution failures. It introduces **Connascence of Type (CoT)** where models are tightly and invisibly coupled to upstream internal type representations.
@@ -506,13 +506,13 @@ Enforces that two models contain the exact same set of dimension columns, regard
   ```
 
 * **How to Resolve**:
-  1. **Align Upstream Schema (Recommended)**: Cast or define the column with the correct canonical type in the upstream staging model.
-  2. **Explicit Casting**: If disparate types are intentional, add an explicit `CAST` at the join condition:
-     ```sql
-     SELECT u.name, o.amount
-     FROM raw.users u
-     JOIN raw.orders o ON CAST(u.id AS VARCHAR) = o.user_id;
-     ```
+    1. **Align Upstream Schema (Recommended)**: Cast or define the column with the correct canonical type in the upstream staging model.
+    2. **Explicit Casting**: If disparate types are intentional, add an explicit `CAST` at the join condition:
+       ```sql
+       SELECT u.name, o.amount
+       FROM raw.users u
+       JOIN raw.orders o ON CAST(u.id AS VARCHAR) = o.user_id;
+       ```
 
 ---
 
@@ -527,7 +527,7 @@ For SQLMesh projects, these rules run dynamically inside SQLMesh (e.g., `sqlmesh
 ### Ban SELECT * (`ban_select_star`)
 
 * **What it checks**:
-  * Disallows the use of wildcard `SELECT *` statements. Requires explicit column naming to reduce model coupling. Aggregate count expressions (e.g., `COUNT(*)`, `COUNT(DISTINCT *)`) are permitted.
+    * Disallows the use of wildcard `SELECT *` statements. Requires explicit column naming to reduce model coupling. Aggregate count expressions (e.g., `COUNT(*)`, `COUNT(DISTINCT *)`) are permitted.
 * **How to configure**:
   Defined under `rules.ban_select_star` in `fitness_functions.yaml`.
   ```yaml
@@ -536,21 +536,21 @@ For SQLMesh projects, these rules run dynamically inside SQLMesh (e.g., `sqlmesh
       enabled: true
       skip_layers: [sources]
   ```
-  * **SQLMesh Rule Name**: `banselectstar`
-  * Default `skip_layers`: `["sources"]`
+    * **SQLMesh Rule Name**: `banselectstar`
+    * Default `skip_layers`: `["sources"]`
 
 ---
 
 ### No Subqueries (`no_subqueries`) <a id="no-subqueries-no_subqueries"></a>
 
 * **What it checks**:
-  * Disallows inline subqueries in model queries. Requires query transformations to be structured cleanly using Common Table Expressions (CTEs) or modular upstream models.
-  * Inspects all subquery forms across the query AST:
-    * Inline subqueries / derived tables in `FROM` or `JOIN` clauses.
-    * Scalar subqueries in `SELECT` projections.
-    * Predicate subqueries in `WHERE` or `HAVING` filters (e.g. `IN (SELECT ...)`, comparison predicates).
-    * Existential subqueries (`EXISTS (SELECT ...)`).
-    * Nested subqueries inside CTE definitions.
+    * Disallows inline subqueries in model queries. Requires query transformations to be structured cleanly using Common Table Expressions (CTEs) or modular upstream models.
+    * Inspects all subquery forms across the query AST:
+        * Inline subqueries / derived tables in `FROM` or `JOIN` clauses.
+        * Scalar subqueries in `SELECT` projections.
+        * Predicate subqueries in `WHERE` or `HAVING` filters (e.g. `IN (SELECT ...)`, comparison predicates).
+        * Existential subqueries (`EXISTS (SELECT ...)`).
+        * Nested subqueries inside CTE definitions.
 * **How to configure**:
   Defined under `rules.no_subqueries` in `fitness_functions.yaml`.
   ```yaml
@@ -559,16 +559,16 @@ For SQLMesh projects, these rules run dynamically inside SQLMesh (e.g., `sqlmesh
       enabled: true
       skip_layers: [sources]
   ```
-  * **SQLMesh Rule Name**: `nosubqueries`
-  * Default `skip_layers`: `["sources"]`
+    * **SQLMesh Rule Name**: `nosubqueries`
+    * Default `skip_layers`: `["sources"]`
 
 ---
 
 ### No Positional GROUP BY/ORDER BY (`no_positional_group_by_or_order_by`) <a id="no-positional-group-byorder-by-no_positional_group_by_or_order_by"></a>
 
 * **What it checks**:
-  * Prevents using ordinal integers (e.g., `GROUP BY 1, 2` or `ORDER BY 1 DESC`) instead of explicit column name references.
-  * Can be configured together under `rules.no_positional_group_by_or_order_by`, or individually via `rules.no_positional_group_by` and `rules.no_positional_order_by`.
+    * Prevents using ordinal integers (e.g., `GROUP BY 1, 2` or `ORDER BY 1 DESC`) instead of explicit column name references.
+    * Can be configured together under `rules.no_positional_group_by_or_order_by`, or individually via `rules.no_positional_group_by` and `rules.no_positional_order_by`.
 * **How to configure**:
   Defined under `rules.no_positional_group_by_or_order_by` or individual rule sections in `fitness_functions.yaml`.
   ```yaml
@@ -589,19 +589,19 @@ For SQLMesh projects, these rules run dynamically inside SQLMesh (e.g., `sqlmesh
       enabled: true
       skip_layers: [sources]
   ```
-  * **Checks**:
-    * `no_positional_group_by` (`nopositionalgroupby`): flags positional `GROUP BY` references.
-    * `no_positional_order_by` (`nopositionalorderby`): flags positional `ORDER BY` references.
-    * `no_positional_group_by_or_order_by` (`nopositionalgroupbyororderby`): legacy umbrella check name.
-  * Default `skip_layers`: `["sources"]`
+    * **Checks**:
+        * `no_positional_group_by` (`nopositionalgroupby`): flags positional `GROUP BY` references.
+        * `no_positional_order_by` (`nopositionalorderby`): flags positional `ORDER BY` references.
+        * `no_positional_group_by_or_order_by` (`nopositionalgroupbyororderby`): legacy umbrella check name.
+    * Default `skip_layers`: `["sources"]`
 
 ---
 
 ### Environment Agnostic References (`environment_agnostic_references`)
 
 * **What it checks**:
-  * Blocks hardcoded references to specific database catalog or schema names (like `prod.database.table`).
-  * Table references are parsed, and the non-table prefixes are scanned case-insensitively against the banned list.
+    * Blocks hardcoded references to specific database catalog or schema names (like `prod.database.table`).
+    * Table references are parsed, and the non-table prefixes are scanned case-insensitively against the banned list.
 * **How to configure**:
   Defined under `rules.environment_agnostic_references` in `fitness_functions.yaml`.
   ```yaml
@@ -610,16 +610,16 @@ For SQLMesh projects, these rules run dynamically inside SQLMesh (e.g., `sqlmesh
       enabled: true
       banned_environments: [prod, dev, staging, uat, qa]
   ```
-  * **SQLMesh Rule Name**: `environmentagnosticreferences`
-  * `banned_environments` (list of strings, default: `["prod", "dev", "staging", "uat", "qa"]`): Environment strings to block.
+    * **SQLMesh Rule Name**: `environmentagnosticreferences`
+    * `banned_environments` (list of strings, default: `["prod", "dev", "staging", "uat", "qa"]`): Environment strings to block.
 
 ---
 
 ### Classification Macros (`classification_macros`)
 
 * **What it checks**:
-  * Enforces "Connascence of Meaning" by requiring classification columns to use standard macros instead of inline `CASE` statements.
-  * If a query defines an inline `CASE ... END AS <column>` matching a key in `columns`, it flags a violation unless the corresponding macro pattern is matched in the query.
+    * Enforces "Connascence of Meaning" by requiring classification columns to use standard macros instead of inline `CASE` statements.
+    * If a query defines an inline `CASE ... END AS <column>` matching a key in `columns`, it flags a violation unless the corresponding macro pattern is matched in the query.
 * **How to configure**:
   Defined under `rules.classification_macros` in `fitness_functions.yaml`.
   ```yaml
@@ -631,27 +631,27 @@ For SQLMesh projects, these rules run dynamically inside SQLMesh (e.g., `sqlmesh
         product_type: "@product_type\\b"
         billing_segment: "@BILLING_SEGMENT\\b"
   ```
-  * **SQLMesh Rule Name**: `classificationmacros`
-  * `columns`: A dictionary mapping target column names to regex patterns matching their expected macro representations.
-  * Default `skip_layers`: `["sources"]`
+    * **SQLMesh Rule Name**: `classificationmacros`
+    * `columns`: A dictionary mapping target column names to regex patterns matching their expected macro representations.
+    * Default `skip_layers`: `["sources"]`
 
 ---
 
 ### SQL Complexity (`sql_complexity`)
 
 * **What it checks**:
-  * Evaluates maintainability metrics of a model query:
-    * `cte_count`: Number of common table expressions.
-    * `join_count`: Number of `JOIN` statements.
-    * `line_count`: Total lines of code (ignoring empty lines and SQLMesh `MODEL` blocks).
-    * `decision_points`: Number of cyclomatic branching decision points (with differentiation between simple value-mappings and searched branching logic, plus boolean operators `AND`/`OR` in `WHERE` clauses).
-    * `nested_subquery_in_final_select`: Warns if a subquery is nested in the final SELECT statement FROM or JOIN clauses.
+    * Evaluates maintainability metrics of a model query:
+        * `cte_count`: Number of common table expressions.
+        * `join_count`: Number of `JOIN` statements.
+        * `line_count`: Total lines of code (ignoring empty lines and SQLMesh `MODEL` blocks).
+        * `decision_points`: Number of cyclomatic branching decision points (with differentiation between simple value-mappings and searched branching logic, plus boolean operators `AND`/`OR` in `WHERE` clauses).
+        * `nested_subquery_in_final_select`: Warns if a subquery is nested in the final SELECT statement FROM or JOIN clauses.
 
 * **Decision Points Calculation**:
-  * **Simple CASE Expressions**: Either ANSI syntactic simple CASE (`CASE <operand> WHEN <val> ... END`) or searched CASE statements where all `WHEN` clauses perform 1-to-1 equality comparisons against the same column. These represent discrete categorical lookups or dictionary mappings and contribute **1 decision point** for the entire `CASE` block, regardless of how many `WHEN` branches exist. This prevents dbt macros expanding into multi-branch mappings from artificially inflating model complexity.
-  * **Searched CASE Expressions**: General `CASE WHEN <condition> THEN ... END` constructs evaluating arbitrary conditions or multiple columns. Each `WHEN` condition represents an independent decision branch and contributes **1 decision point**. The enclosing `CASE` keyword is not double-counted.
-  * **Standalone `IF(...)`**: Scalar conditional functions (e.g. DuckDB/BigQuery `IF(condition, true_val, false_val)`) contribute **1 decision point**.
-  * **WHERE Predicates**: Each `AND` or `OR` operator in `WHERE` filter clauses contributes **1 decision point**.
+    * **Simple CASE Expressions**: Either ANSI syntactic simple CASE (`CASE <operand> WHEN <val> ... END`) or searched CASE statements where all `WHEN` clauses perform 1-to-1 equality comparisons against the same column. These represent discrete categorical lookups or dictionary mappings and contribute **1 decision point** for the entire `CASE` block, regardless of how many `WHEN` branches exist. This prevents dbt macros expanding into multi-branch mappings from artificially inflating model complexity.
+    * **Searched CASE Expressions**: General `CASE WHEN <condition> THEN ... END` constructs evaluating arbitrary conditions or multiple columns. Each `WHEN` condition represents an independent decision branch and contributes **1 decision point**. The enclosing `CASE` keyword is not double-counted.
+    * **Standalone `IF(...)`**: Scalar conditional functions (e.g. DuckDB/BigQuery `IF(condition, true_val, false_val)`) contribute **1 decision point**.
+    * **WHERE Predicates**: Each `AND` or `OR` operator in `WHERE` filter clauses contributes **1 decision point**.
 * **How to configure**:
   Defined under `rules.sql_complexity` in `fitness_functions.yaml`.
   ```yaml
@@ -664,18 +664,18 @@ For SQLMesh projects, these rules run dynamically inside SQLMesh (e.g., `sqlmesh
         join_count: [8, 12]
         line_count: [250, 400]
   ```
-  * **SQLMesh Rule Name**: `sqlcomplexity`
-  * `thresholds`: Map of metric to `[warn_threshold, fail_threshold]` integer pairs. Exceeding `warn_threshold` raises a warning; exceeding `fail_threshold` raises an error. Unconfigured metrics inherit standard default thresholds. Individual metrics can be explicitly disabled by setting their threshold to `null` (or `false`).
-  * `severity` (string, optional): Explicit severity override (`"warning"` or `"error"`). When omitted, breaches follow the `[warn_threshold, fail_threshold]` pairs. When set to `"warning"`, all complexity breaches emit as warnings; when set to `"error"`, all complexity breaches (including warn-threshold breaches) emit as errors.
-  * *Note*: The legacy `warn_only` setting is deprecated and no longer supported; use `severity: warning` or threshold pairs instead.
+    * **SQLMesh Rule Name**: `sqlcomplexity`
+    * `thresholds`: Map of metric to `[warn_threshold, fail_threshold]` integer pairs. Exceeding `warn_threshold` raises a warning; exceeding `fail_threshold` raises an error. Unconfigured metrics inherit standard default thresholds. Individual metrics can be explicitly disabled by setting their threshold to `null` (or `false`).
+    * `severity` (string, optional): Explicit severity override (`"warning"` or `"error"`). When omitted, breaches follow the `[warn_threshold, fail_threshold]` pairs. When set to `"warning"`, all complexity breaches emit as warnings; when set to `"error"`, all complexity breaches (including warn-threshold breaches) emit as errors.
+    * *Note*: The legacy `warn_only` setting is deprecated and no longer supported; use `severity: warning` or threshold pairs instead.
 
 ---
 
 ### Mart Naming (`mart_naming`)
 
 * **What it checks**:
-  * Enforces naming conventions for models residing inside subfolders of the `marts` layer directory.
-  * Ensures that the filename starts with the name of the subfolder directory (e.g., `marts/marketing/ad_performance.sql` should be named `marketing_ad_performance.sql`).
+    * Enforces naming conventions for models residing inside subfolders of the `marts` layer directory.
+    * Ensures that the filename starts with the name of the subfolder directory (e.g., `marts/marketing/ad_performance.sql` should be named `marketing_ad_performance.sql`).
 * **How to configure**:
   Defined under `rules.mart_naming` in `fitness_functions.yaml`.
   ```yaml
@@ -685,16 +685,16 @@ For SQLMesh projects, these rules run dynamically inside SQLMesh (e.g., `sqlmesh
       layer_name: marts
       rule: prefix_with_subdirectory
   ```
-  * **SQLMesh Rule Name**: `martmodelnamingconvention`
-  * `layer_name` (string, default: `"marts"`): Folder name of the marts layer.
-  * `rule` (string, default: `"prefix_with_subdirectory"`): Naming rule to enforce.
+    * **SQLMesh Rule Name**: `martmodelnamingconvention`
+    * `layer_name` (string, default: `"marts"`): Folder name of the marts layer.
+    * `rule` (string, default: `"prefix_with_subdirectory"`): Naming rule to enforce.
 
 ---
 
 ### Column Names (`column_names`)
 
 * **What it checks**:
-  * Enforces naming standards on column columns by checking for deprecations or forbidden substrings.
+    * Enforces naming standards on column columns by checking for deprecations or forbidden substrings.
 * **How to configure**:
   Defined under `rules.column_names` in `fitness_functions.yaml`.
   ```yaml
@@ -705,15 +705,15 @@ For SQLMesh projects, these rules run dynamically inside SQLMesh (e.g., `sqlmesh
         api_request: api_call
         cust_id: customer_id
   ```
-  * **SQLMesh Rule Name**: `columnnames`
-  * `replacements`: A dictionary mapping search regex patterns (deprecated names) to target replacement suggestions (applied via `re.sub`).
+    * **SQLMesh Rule Name**: `columnnames`
+    * `replacements`: A dictionary mapping search regex patterns (deprecated names) to target replacement suggestions (applied via `re.sub`).
 
 ---
 
 ### Column Types (`column_types`)
 
 * **What it checks**:
-  * Ensures columns matching specific name patterns are defined with expected data types (e.g., columns ending in `_id` must be typed as `text`).
+    * Ensures columns matching specific name patterns are defined with expected data types (e.g., columns ending in `_id` must be typed as `text`).
 * **How to configure**:
   Defined under `rules.column_types` in `fitness_functions.yaml`.
   ```yaml
@@ -727,26 +727,26 @@ For SQLMesh projects, these rules run dynamically inside SQLMesh (e.g., `sqlmesh
       equivalent_types:
         text: [text, varchar]
   ```
-  * **SQLMesh Rule Name**: `columntypes`
-  * `rules`: A list of rule entries containing:
-    * `name`: Identifier of the rule.
-    * `pattern`: Regex matching column names.
-    * `data_type`: Expected SQL data type.
-  * `equivalent_types`: A dictionary of synonym types mapping an expected type to list of accepted equivalent strings.
+    * **SQLMesh Rule Name**: `columntypes`
+    * `rules`: A list of rule entries containing:
+        * `name`: Identifier of the rule.
+        * `pattern`: Regex matching column names.
+        * `data_type`: Expected SQL data type.
+    * `equivalent_types`: A dictionary of synonym types mapping an expected type to list of accepted equivalent strings.
 
 ---
 
 ### Metadata (`metadata`) <a id="metadata-metadata"></a>
 
 * **What it checks**:
-  * Enforces model metadata documentation and testing:
-    * **`owner`**: Validates that the model config has a specified owner.
-    * **`description`**: Validates that the model description is defined and non-empty.
-    * **`grain`**: Validates that grains (primary key/grain definition) are specified.
-    * **`not_null`**: Validates that the model has a `not_null` audit (SQLMesh) or test (dbt).
-    * **`unique_values`**: Validates that the model has a `unique_values` audit (SQLMesh) or `unique` test (dbt).
-    * **`table`** (or **`tables`**): Validates custom table-level metadata attributes, presence, allowed values, or regex patterns (e.g., requiring tables to specify `priority: <value>`).
-    * **`column`** (or **`columns`**): Validates column-level metadata attributes or tags across model columns (e.g., requiring every column to be tagged either `'pii'` or `'not_pii'`).
+    * Enforces model metadata documentation and testing:
+        * **`owner`**: Validates that the model config has a specified owner.
+        * **`description`**: Validates that the model description is defined and non-empty.
+        * **`grain`**: Validates that grains (primary key/grain definition) are specified.
+        * **`not_null`**: Validates that the model has a `not_null` audit (SQLMesh) or test (dbt).
+        * **`unique_values`**: Validates that the model has a `unique_values` audit (SQLMesh) or `unique` test (dbt).
+        * **`table`** (or **`tables`**): Validates custom table-level metadata attributes, presence, allowed values, or regex patterns (e.g., requiring tables to specify `priority: <value>`).
+        * **`column`** (or **`columns`**): Validates column-level metadata attributes or tags across model columns (e.g., requiring every column to be tagged either `'pii'` or `'not_pii'`).
 * **How to configure**:
   Defined under `rules.metadata` in `fitness_functions.yaml`.
   ```yaml
@@ -775,22 +775,22 @@ For SQLMesh projects, these rules run dynamically inside SQLMesh (e.g., `sqlmesh
           required: false                      # Optional, but if present must match allowed values
           allowed_values: ["public", "internal", "confidential"]
   ```
-  * Custom table attributes can also be declared directly at the top level of `rules.metadata` (e.g. `priority: true`).
-  * **Rule Finding IDs**: Runs as separate checks:
-    * `nomissingowner`
-    * `nomissingdescription`
-    * `nomissinggrain`
-    * `nomissingnotnull`
-    * `nomissinguniquevalues`
-    * `nomissingtablemetadata` (alias: `tablemetadata`)
-    * `nomissingcolumnmetadata` (alias: `columnmetadata`)
+    * Custom table attributes can also be declared directly at the top level of `rules.metadata` (e.g. `priority: true`).
+    * **Rule Finding IDs**: Runs as separate checks:
+        * `nomissingowner`
+        * `nomissingdescription`
+        * `nomissinggrain`
+        * `nomissingnotnull`
+        * `nomissinguniquevalues`
+        * `nomissingtablemetadata` (alias: `tablemetadata`)
+        * `nomissingcolumnmetadata` (alias: `columnmetadata`)
 
 ---
 
 ### Filename Equals Model Name (`filename_equals_modelname`) [Auto-fixable] <a id="filename-equals-model-name-filename_equals_modelname"></a>
 
 * **What it checks**:
-  * Validates that the model's catalog identifier matches the stem of its source SQL file on disk.
+    * Validates that the model's catalog identifier matches the stem of its source SQL file on disk.
 * **Auto-fix**: Supported via `tff lint --fix` to safely update the model declaration (`MODEL (name ...)` in SQLMesh, `config { name: "..." }` in Dataform, or `name:` in Bruin assets) to match the file stem.
 * **How to configure**:
   Defined under `rules.filename_equals_modelname` in `fitness_functions.yaml`.
@@ -799,7 +799,7 @@ For SQLMesh projects, these rules run dynamically inside SQLMesh (e.g., `sqlmesh
     filename_equals_modelname:
       enabled: true
   ```
-  * **SQLMesh Rule Name**: `filenameequalsmodelname`
+    * **SQLMesh Rule Name**: `filenameequalsmodelname`
 
 !!! note "Per-Model Error Isolation"
     If an unexpected error (such as a syntax error or AST parsing exception) prevents a rule from evaluating a model, tff isolates the failure and emits a `rule_execution_error` diagnostic finding. See [Diagnostic Findings & Error Isolation (`rule_execution_error`)](#5-diagnostic-findings-error-isolation-rule_execution_error) for details.
@@ -1062,13 +1062,13 @@ Because `rule_execution_error` indicates an execution failure rather than a styl
 ### Common Causes & Triggers
 
 1. **SQL Dialect Syntax Incompatibilities**:
-   * A model query uses database-specific syntax or procedural SQL constructs not yet supported by the configured SQLGlot dialect.
+    * A model query uses database-specific syntax or procedural SQL constructs not yet supported by the configured SQLGlot dialect.
 2. **AST Parsing Failures**:
-   * Syntax errors or dialect mismatches when generating the abstract syntax tree for a model query.
+    * Syntax errors or dialect mismatches when generating the abstract syntax tree for a model query.
 3. **Custom Plugin Exceptions**:
-   * An unhandled exception (e.g. `AttributeError`, `KeyError`, `IndexError`) raised within a custom rule plugin or custom adapter.
+    * An unhandled exception (e.g. `AttributeError`, `KeyError`, `IndexError`) raised within a custom rule plugin or custom adapter.
 4. **Missing or Corrupted Model Attributes**:
-   * Malformed manifest data or missing files that prevent standard model representation instantiation.
+    * Malformed manifest data or missing files that prevent standard model representation instantiation.
 
 ### Surfacing in CLI and CI/CD Pipelines
 
@@ -1084,8 +1084,8 @@ Because `rule_execution_error` indicates an execution failure rather than a styl
 * **GitHub Actions Workflow Annotations**: In CI or when `--github-annotations` is enabled, emits `::error` annotations on the exact model file in pull requests.
 * **JUnit XML (`--junit-xml`)**: Recorded as a failed test case in standard test reports for GitLab CI, Azure DevOps, and Bitbucket.
 * **Health Scoring (`tff health`)**:
-  * Grouped under the `Execution Errors` category in diagnostic breakdowns.
-  * Because `rule_execution_error` is an execution diagnostic rather than a configurable quality metric, its category score is reported as `None` and does not deduct penalty points from the overall architectural health score percentage (which measures fitness function conformance).
+    * Grouped under the `Execution Errors` category in diagnostic breakdowns.
+    * Because `rule_execution_error` is an execution diagnostic rather than a configurable quality metric, its category score is reported as `None` and does not deduct penalty points from the overall architectural health score percentage (which measures fitness function conformance).
 
 ### Troubleshooting & Remediation
 

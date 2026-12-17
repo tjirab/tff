@@ -38,6 +38,7 @@ from tff.core.action import (
     write_github_output,
     write_github_step_summary,
 )
+from tff.core.adapter import ADAPTER_CLASSES
 from tff.core.cli import main
 from conftest import _make_finding
 
@@ -2625,4 +2626,75 @@ def test_github_actions_pinned_to_commit_sha() -> None:
     if gha_entries[0].get("directory"):
         configured_dirs.add(gha_entries[0]["directory"])
     assert {"/", "/.github/actions/tff"}.issubset(configured_dirs)
+
+
+class _MkDocsSafeLoader(yaml.SafeLoader):
+    """YAML SafeLoader that ignores MkDocs !!python/name: tags without importing plugins."""
+
+
+_MkDocsSafeLoader.add_multi_constructor(
+    "tag:yaml.org,2002:python/",
+    lambda loader, suffix, node: f"python:{suffix}",
+)
+
+
+@pytest.mark.parametrize("provider", sorted(ADAPTER_CLASSES))
+def test_provider_parity_across_action_mkdocs_and_ci_docs(provider: str) -> None:
+    """Every built-in adapter provider must be documented and wired across CI/docs surfaces."""
+    for rel_manifest in ("action.yml", ".github/actions/tff/action.yml"):
+        manifest = yaml.safe_load((_REPO_ROOT / rel_manifest).read_text(encoding="utf-8"))
+        provider_desc = manifest["inputs"]["provider"]["description"]
+        assert re.search(rf"\b{re.escape(provider)}\b", provider_desc, re.IGNORECASE), (
+            f"{rel_manifest} inputs.provider.description must mention '{provider}'"
+        )
+        install_step = next(
+            s for s in manifest["runs"]["steps"] if s.get("name") == "Install tff"
+        )
+        install_script = install_step["run"]
+        assert f'EXTRA="[{provider}]"' in install_script, (
+            f"{rel_manifest} Install tff step missing explicit EXTRA='[{provider}]'"
+        )
+        assert f'DETECTED_EXTRA="[{provider}]"' in install_script, (
+            f"{rel_manifest} Install tff step missing auto-detection for '[{provider}]'"
+        )
+
+    mkdocs_cfg = yaml.load(
+        (_REPO_ROOT / "mkdocs.yml").read_text(encoding="utf-8"),
+        Loader=_MkDocsSafeLoader,
+    )
+    integrations = next(
+        item["Integrations"]
+        for item in mkdocs_cfg["nav"]
+        if isinstance(item, dict) and "Integrations" in item
+    )
+    integration_pages = {
+        k.lower(): v for entry in integrations for k, v in entry.items()
+    }
+    assert provider in integration_pages, (
+        f"mkdocs.yml nav.Integrations must include '{provider}'"
+    )
+    assert (_REPO_ROOT / "docs" / integration_pages[provider]).is_file(), (
+        f"docs/{integration_pages[provider]} referenced in mkdocs.yml must exist"
+    )
+
+    ci_doc = (_REPO_ROOT / "docs" / "ci_cd.md").read_text(encoding="utf-8")
+    matrix_match = re.search(
+        r"#### Engine Comparison Matrix\s+(.*?)(?:\n#### |\n---|\Z)",
+        ci_doc,
+        re.DOTALL,
+    )
+    assert matrix_match is not None, "docs/ci_cd.md must contain Engine Comparison Matrix"
+    table_rows = [
+        line.strip()
+        for line in matrix_match.group(1).splitlines()
+        if line.strip().startswith("|")
+    ]
+    assert len(table_rows) >= 3, "Engine Comparison Matrix table must have header and rows"
+    engines_in_matrix = {
+        row.split("|")[1].strip().strip("*`").lower()
+        for row in table_rows[2:]
+    }
+    assert provider in engines_in_matrix, (
+        f"docs/ci_cd.md Engine Comparison Matrix must include '{provider}'"
+    )
 

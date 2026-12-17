@@ -1,4 +1,4 @@
-.PHONY: help init lint typecheck test coverage docs-serve docs-build demos
+.PHONY: help init lint typecheck test coverage docs-serve docs-build docs-lint demos
 
 help:
 	@echo "Usage: make [target]"
@@ -11,6 +11,7 @@ help:
 	@echo "  coverage    Run tests and print diff coverage report"
 	@echo "  docs-serve  Run local documentation server"
 	@echo "  docs-build  Build documentation in strict mode"
+	@echo "  docs-lint   Audit documentation Markdown and rendered HTML"
 	@echo "  demos       Regenerate animated VHS terminal demo GIFs"
 	@echo "  help        Show this help message"
 
@@ -37,6 +38,9 @@ docs-serve:
 
 docs-build:
 	uv run --group docs mkdocs build --strict
+
+docs-lint:
+	uv run --group docs python scripts/lint_docs.py
 
 demos:
 	./demos/generate_demos.sh

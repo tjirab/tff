@@ -67,6 +67,11 @@ git fetch origin main
 **Action:**
 1. Update README files, API documentation, and internal comments.
 2. If the change involves user-facing features, update necessary guides or tutorials.
+3. Whenever files under `docs/` or `mkdocs.yml` are modified, run the documentation verification gate:
+   ```bash
+   make docs-build
+   uv run python scripts/lint_docs.py
+   ```
 
 ### Step 6: Final Commit, PR & Worktree Cleanup (Completion)
 **Goal:** Create a clean history, initiate formal review, and manage worktree lifecycle.

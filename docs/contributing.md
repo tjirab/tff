@@ -146,20 +146,20 @@ Tests must be robust, concise, and direct. Contributors and automated agents mus
 ### Core Testing Principles
 
 1. **Pure Core, Thin Shell**:
-   - **Business logic is tested via pure data transformations**: Rules, DAG analyses, AST transformations, and diagnostic collectors must be tested with direct inputs and outputs (native Python dictionaries, lists, or dataclasses).
-   - **Presentation formatters are tested via minimal smoke tests**: Renderers (Rich console tables, ANSI stylers, SARIF formatters, PR comment markdown) should only have focused smoke tests verifying table structure or markup tags.
-   - **Never assert business logic via terminal string scraping**: Do not parse ANSI escape sequences or scrape Rich console terminal output buffers to verify whether a rule triggered, what severity was assigned, or which model was flagged.
+    - **Business logic is tested via pure data transformations**: Rules, DAG analyses, AST transformations, and diagnostic collectors must be tested with direct inputs and outputs (native Python dictionaries, lists, or dataclasses).
+    - **Presentation formatters are tested via minimal smoke tests**: Renderers (Rich console tables, ANSI stylers, SARIF formatters, PR comment markdown) should only have focused smoke tests verifying table structure or markup tags.
+    - **Never assert business logic via terminal string scraping**: Do not parse ANSI escape sequences or scrape Rich console terminal output buffers to verify whether a rule triggered, what severity was assigned, or which model was flagged.
 
 2. **Mandatory Parametrization**:
-   - Permutation and boundary tests must use `@pytest.mark.parametrize`.
-   - Never write dozens of near-identical standalone test functions that vary only by a literal input or expected outcome.
+    - Permutation and boundary tests must use `@pytest.mark.parametrize`.
+    - Never write dozens of near-identical standalone test functions that vary only by a literal input or expected outcome.
 
 3. **Lightweight Test Factories**:
-   - Use shared factory fixtures (`_make_finding`, `_make_model` from `conftest.py`) instead of manually instantiating raw dataclasses or repetitive dictionary fixtures.
-   - Only supply fields relevant to the specific test scenario; allow defaults to handle the rest.
+    - Use shared factory fixtures (`_make_finding`, `_make_model` from `conftest.py`) instead of manually instantiating raw dataclasses or repetitive dictionary fixtures.
+    - Only supply fields relevant to the specific test scenario; allow defaults to handle the rest.
 
 4. **LOC Proportionality (Anti-Bloat)**:
-   - Keep test volume proportional to feature complexity. A 30-line logic change should not generate 250+ lines of redundant test assertions.
+    - Keep test volume proportional to feature complexity. A 30-line logic change should not generate 250+ lines of redundant test assertions.
 
 ---
 
@@ -306,9 +306,9 @@ To keep `tff` focused and reliable as it evolves, all contributions must adhere 
 ### 1. Core Focus vs. Anti-Goals
 * **What tff IS**: A compile-time DAG architecture, coupling, and modularity fitness tool. It enforces layer boundaries, Connascence of Algorithm (duplicate transformation CTEs), domain ownership, and schema contracts.
 * **What tff is NOT**:
-  * **Not a syntax or formatting linter**: Formatting, trailing commas, and keyword case belong to [SQLFluff](https://sqlfluff.com/) or [Ruff](https://astral.sh/ruff).
-  * **Not a runtime data assertion engine**: Row counts, null checks on live tables, and distribution assertions belong to dbt tests, Great Expectations, or Soda.
-  * **Not an orchestrator**: Pipeline scheduling and execution belongs to Airflow, Dagster, or Cosmos.
+    * **Not a syntax or formatting linter**: Formatting, trailing commas, and keyword case belong to [SQLFluff](https://sqlfluff.com/) or [Ruff](https://astral.sh/ruff).
+    * **Not a runtime data assertion engine**: Row counts, null checks on live tables, and distribution assertions belong to dbt tests, Great Expectations, or Soda.
+    * **Not an orchestrator**: Pipeline scheduling and execution belongs to Airflow, Dagster, or Cosmos.
 
 ### 2. Zero-Config First Run
 Any valid dbt, SQLMesh, Dataform, or Bruin project must yield valuable insights out of the box with `tff check` without requiring manual configuration files. Smart defaults and automatic layer inference (`staging` → `intermediate` → `core` → `marts`) must always work.
