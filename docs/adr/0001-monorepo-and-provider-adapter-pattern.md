@@ -81,7 +81,7 @@ Chosen option: **Option 1: Monorepo with Core + Optional Engine Packages**, util
 
 - Adapters derive from `tff.core.adapter.PipelineAdapter`.
 - Standard contract methods:
-  - `is_applicable(project_root: Path) -> bool`
-  - `load_models(project_root: Path | Sequence[Path], dialect: str | None, manifest_path: Path | None) -> dict[str, ModelRepresentation]`
-  - `run_checks(...) -> tuple[list[LintFinding], int, list[str]]`
+    - `is_applicable(project_root: Path) -> bool`
+    - `load_models(project_root: Path | Sequence[Path], dialect: str | None, manifest_path: Path | None) -> dict[str, ModelRepresentation]`
+    - `run_checks(...) -> tuple[list[LintFinding], int, list[str]]`
 - Model metadata is normalized into immutable dataclasses/Pydantic schemas with standardized fields (`name`, `path`, `layer`, `depends_on`, `raw_sql`, `ast`).

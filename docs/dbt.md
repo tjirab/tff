@@ -119,12 +119,12 @@ tff health [--project PATH] [--config PATH] [--provider PROVIDER] [--manifest PA
   tff health --scope models/marts/marketing models/marts/finance
   ```
 * **`--group-by`**: Controls the grouping of the detailed health breakdown:
-  * `connascence` *(default)* — groups checks by connascence category (CoN, CoT, CoP, …).
-  * `domain` — groups by path segment under `models/` (e.g. `models/sources`, `models/marts/marketing`), making it easy to see which domain is the weakest.
-  ```bash
-  tff health --group-by domain
-  tff health --scope models/marts --group-by domain
-  ```
+    * `connascence` *(default)* — groups checks by connascence category (CoN, CoT, CoP, …).
+    * `domain` — groups by path segment under `models/` (e.g. `models/sources`, `models/marts/marketing`), making it easy to see which domain is the weakest.
+    ```bash
+    tff health --group-by domain
+    tff health --scope models/marts --group-by domain
+    ```
 * **Weights & Penalties**: Scoring weights and severity penalties can be configured under `health:` in `fitness_functions.yaml`. See [Health Scoring Configuration](rules_and_checks.md#3-health-scoring-configuration).
 
 ---

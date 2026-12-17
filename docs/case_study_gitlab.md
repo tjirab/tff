@@ -14,10 +14,10 @@ The goal of this audit was to evaluate how tff's static analysis, connascence de
 * **Cost**: **$0.00** (Zero database connection required; zero Snowflake credits consumed).
 * **Overall Project Health Score**: **76.3%** across 19 active fitness checks.
 * **Primary Discoveries**:
-  * **54 duplicated CTE algorithms** copied verbatim across up to 8 separate models.
-  * **111 architectural layer integrity errors**, including reverse dependencies and cross-mart coupling.
-  * Critical blast-radius hubs with up to **129 downstream dependents** (`dim_date`).
-  * **1,409 models** (>63%) with `SELECT *` statements outside staging/source layers.
+    * **54 duplicated CTE algorithms** copied verbatim across up to 8 separate models.
+    * **111 architectural layer integrity errors**, including reverse dependencies and cross-mart coupling.
+    * Critical blast-radius hubs with up to **129 downstream dependents** (`dim_date`).
+    * **1,409 models** (>63%) with `SELECT *` statements outside staging/source layers.
 
 ---
 
@@ -283,14 +283,14 @@ These models aggregate huge numbers of upstream dependencies:
 ### 4. Code Quality & Governance Gaps
 
 * **Coupling by Position (`CoP`)**:
-  * **37 models** use positional column references (`GROUP BY 1, 2, 3`).
-  * In `bamboohr_budget_vs_actual.sql`, tff found **21 positional references** in a single statement.
+    * **37 models** use positional column references (`GROUP BY 1, 2, 3`).
+    * In `bamboohr_budget_vs_actual.sql`, tff found **21 positional references** in a single statement.
 * **`SELECT *` Proliferation**:
-  * **1,409 models** (>63% of the repository) use `SELECT *` outside raw extraction layers, creating implicit coupling to upstream table schemas.
+    * **1,409 models** (>63% of the repository) use `SELECT *` outside raw extraction layers, creating implicit coupling to upstream table schemas.
 * **Testing & Documentation Coverage**:
-  * **1,471 models** lack `unique` assertions on their primary keys.
-  * **1,133 models** lack `not_null` assertions.
-  * **757 models** have no description documented in schema YAML.
+    * **1,471 models** lack `unique` assertions on their primary keys.
+    * **1,133 models** lack `not_null` assertions.
+    * **757 models** have no description documented in schema YAML.
 
 ---
 
