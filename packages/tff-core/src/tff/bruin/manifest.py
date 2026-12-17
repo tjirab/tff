@@ -83,14 +83,26 @@ def _asset_stem(path: Path) -> str:
     return path.stem
 
 
-def _default_asset_name(file_path: Path, pipeline_dir: Path | None = None) -> str:
+def _default_asset_name(
+    file_path: Path,
+    pipeline_dir: Path | None = None,
+    *,
+    resolved_file: Path | None = None,
+    resolved_pipeline_dir: Path | None = None,
+) -> str:
     """Derive Bruin's path-based default asset name (e.g. 'schema.table') when name is omitted."""
     stem = _asset_stem(file_path)
-    if pipeline_dir is not None:
-        assets_dir = pipeline_dir / "assets"
-        base_dir = assets_dir if assets_dir.is_dir() else pipeline_dir
+    root_dir = (
+        resolved_pipeline_dir
+        if resolved_pipeline_dir is not None
+        else (pipeline_dir.resolve() if pipeline_dir is not None else None)
+    )
+    if root_dir is not None:
+        assets_dir = root_dir / "assets"
+        resolved_base = assets_dir.resolve() if assets_dir.is_dir() else root_dir
         try:
-            rel = file_path.resolve().relative_to(base_dir.resolve())
+            target = resolved_file if resolved_file is not None else file_path.resolve()
+            rel = target.relative_to(resolved_base)
             dir_parts = [p for p in rel.parent.parts if p and p != "."]
             if dir_parts:
                 return ".".join([*dir_parts, stem])
@@ -104,6 +116,9 @@ def _register_model(
     model: ModelRepresentation,
     file_path: Path,
     base_dir: Path | None = None,
+    *,
+    resolved_file: Path | None = None,
+    resolved_base_dir: Path | None = None,
 ) -> None:
     """Insert a model into mapped, disambiguating duplicate asset names instead of overwriting."""
     key = model.name
@@ -111,8 +126,21 @@ def _register_model(
         mapped[key] = model
         return
 
+    effective_base = (
+        resolved_base_dir
+        if resolved_base_dir is not None
+        else (base_dir.resolve() if base_dir is not None else None)
+    )
     try:
-        rel = str(file_path.resolve().relative_to(base_dir.resolve())) if base_dir else str(file_path)
+        rel = (
+            str(
+                (
+                    resolved_file if resolved_file is not None else file_path.resolve()
+                ).relative_to(effective_base)
+            )
+            if effective_base is not None
+            else str(file_path)
+        )
     except ValueError:
         rel = file_path.name
     logger.warning(
@@ -331,6 +359,8 @@ def _build_model_representation(
     pipeline_settings: dict[str, Any],
     dialect: str | None,
     pipeline_dir: Path | None = None,
+    resolved_file: Path | None = None,
+    resolved_pipeline_dir: Path | None = None,
 ) -> ModelRepresentation:
     """Build a ModelRepresentation from parsed Bruin asset metadata and optional SQL body."""
     default_cfg = pipeline_settings.get("default") or {}
@@ -342,7 +372,16 @@ def _build_model_representation(
         asset_type, file_path.suffix.lower()
     )
 
-    name = str(asset_meta.get("name") or _default_asset_name(file_path, pipeline_dir))
+    resolved_path = resolved_file if resolved_file is not None else file_path.resolve()
+    name = str(
+        asset_meta.get("name")
+        or _default_asset_name(
+            file_path,
+            pipeline_dir,
+            resolved_file=resolved_path,
+            resolved_pipeline_dir=resolved_pipeline_dir,
+        )
+    )
     resolved_dialect = _resolve_dialect(dialect, asset_type, pipeline_settings)
     materialized = _resolve_materialization(asset_meta.get("materialization"))
     columns_to_types, columns, grains, audits = _extract_columns_and_audits(asset_meta)
@@ -360,7 +399,7 @@ def _build_model_representation(
     query_text = sql_body if is_sql and sql_body is not None else ""
     return ModelRepresentation(
         name=name,
-        path=str(file_path.resolve()),
+        path=str(resolved_path),
         dialect=resolved_dialect,
         is_symbolic=is_symbolic,
         is_external=is_external,
@@ -482,21 +521,22 @@ def _parse_pipeline_json(
                 file_path = project_root / file_path
             if not raw_path:
                 file_path = project_root / "assets" / f"{asset.get('name', 'asset')}.sql"
+            resolved_file = file_path.resolve()
 
             sql_body: str | None = None
             content = exec_file.get("content") if isinstance(exec_file, dict) else None
             if isinstance(content, str) and file_path.suffix.lower() == ".sql":
                 sql_body = strip_bruin_header(content)
             elif file_path.suffix.lower() == ".sql":
-                if not file_path.resolve().is_relative_to(resolved_root):
+                if not resolved_file.is_relative_to(resolved_root):
                     logger.warning(
                         "Skipping disk read for Bruin asset '%s': path '%s' is outside project root '%s'.",
                         asset.get("name") or raw_path or "asset",
                         file_path,
                         project_root,
                     )
-                elif file_path.is_file():
-                    disk_content = read_file_safe(file_path)
+                elif resolved_file.is_file():
+                    disk_content = read_file_safe(resolved_file)
                     sql_body = strip_bruin_header(disk_content) if disk_content is not None else ""
 
             model = _build_model_representation(
@@ -506,8 +546,17 @@ def _parse_pipeline_json(
                 pipeline_settings=pipeline_settings,
                 dialect=dialect,
                 pipeline_dir=project_root,
+                resolved_file=resolved_file,
+                resolved_pipeline_dir=resolved_root,
             )
-            _register_model(mapped, model, file_path, base_dir=project_root)
+            _register_model(
+                mapped,
+                model,
+                file_path,
+                base_dir=project_root,
+                resolved_file=resolved_file,
+                resolved_base_dir=resolved_root,
+            )
 
     _resolve_dependencies_keys(mapped)
     return mapped

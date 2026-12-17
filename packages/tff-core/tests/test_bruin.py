@@ -936,3 +936,53 @@ def test_parse_pipeline_json_bounds_disk_reads(
 
     assert models[asset["name"]].query == expected_query
     assert any("outside project root" in r.message for r in caplog.records) is expect_warning
+
+
+def test_parse_pipeline_json_resolves_once_and_reads_resolved_file(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import tff.bruin.manifest as manifest_mod
+
+    project_root = tmp_path / "project"
+    inside_sql = _write_file(project_root / "assets" / "inside.sql", "SELECT 1 AS ok\n")
+    link_inside = project_root / "assets" / "link_inside.sql"
+    link_inside.symlink_to(inside_sql)
+    resolved_target = inside_sql.resolve()
+
+    resolved_calls: list[Path] = []
+    orig_resolve = Path.resolve
+
+    def _spy_resolve(self: Path, strict: bool = False) -> Path:
+        resolved_calls.append(self)
+        return orig_resolve(self, strict=strict)
+
+    read_calls: list[Path | str | None] = []
+    orig_read = manifest_mod.read_file_safe
+
+    def _spy_read(file_path: str | Path | None, *args: object, **kwargs: object) -> str | None:
+        read_calls.append(file_path)
+        return orig_read(file_path, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "resolve", _spy_resolve)
+    monkeypatch.setattr(manifest_mod, "read_file_safe", _spy_read)
+
+    models = _parse_pipeline_json(
+        {
+            "assets": [
+                {"name": "dup", "type": "duckdb.sql", "path": "assets/inside.sql"},
+                {"name": "dup", "type": "duckdb.sql", "path": "assets/link_inside.sql"},
+            ]
+        },
+        project_root,
+    )
+
+    assert len(models) == 2
+    assert all(m.query == "SELECT 1 AS ok" for m in models.values())
+    assert all(m.path == str(resolved_target) for m in models.values())
+    assert read_calls == [resolved_target, resolved_target]
+    assert resolved_calls == [
+        project_root,
+        project_root / "assets" / "inside.sql",
+        link_inside,
+    ]
