@@ -12,9 +12,9 @@ Before writing extensions, it is helpful to understand how tff organizes fitness
 | :--- | :--- | :--- | :--- |
 | **Model Rule** (Linter Rule) | Single Model | Subclass `tff.core.rules.base.Rule` | Under `rules.<name>` in `fitness_functions.yaml` |
 | **Architectural Check** (DAG Check) | Entire Project / Multi-Model | Collector function registered via `tff.core.registry.CheckDefinition` (`scope="dag"`) | Under `checks.<name>` in `fitness_functions.yaml` |
-| **Transformation Engine** | Pipeline Tool | Underlying framework (e.g. dbt, SQLMesh, Dataform, custom internal CLI) | Project files (e.g. `dbt_project.yml`) |
+| **Transformation Engine** | Pipeline Tool | Underlying framework (e.g. dbt, SQLMesh, Dataform, Bruin, custom internal CLI) | Project files (e.g. `dbt_project.yml`) |
 | **Pipeline Adapter** | Engine Abstraction | Subclass `tff.core.adapter.PipelineAdapter` | Registered in entry points or loaded via plugins |
-| **Provider Identifier** | CLI & Config Key | Short string ID (e.g. `dbt`, `sqlmesh`, `dataform`, `custom_engine`) | CLI option `--provider <id>` |
+| **Provider Identifier** | CLI & Config Key | Short string ID (e.g. `dbt`, `sqlmesh`, `dataform`, `bruin`, `custom_engine`) | CLI option `--provider <id>` |
 
 ### Model Rules vs. Architectural Checks
 

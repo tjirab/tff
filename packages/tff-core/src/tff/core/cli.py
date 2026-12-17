@@ -153,7 +153,7 @@ def render_cli_error(
 def _detect_provider(
     project_root: Path | Sequence[Path], config_path: str | Path | None = None
 ) -> str:
-    """Detect whether a project is dbt, SQLMesh, or Dataform."""
+    """Detect whether a project is dbt, SQLMesh, Dataform, or Bruin."""
     return detect_provider(project_root, config_path=config_path)
 
 
@@ -1127,13 +1127,13 @@ def _main_impl(argv: list[str] | None = None) -> int:
     lint_parser.add_argument(
         "--dialect",
         default=None,
-        help="SQL dialect of models (dbt and Dataform; auto-inferred by default)",
+        help="SQL dialect of models (dbt, Dataform, and Bruin; auto-inferred by default)",
     )
     lint_parser.add_argument(
         "--manifest",
         type=Path,
         default=None,
-        help="Path to precompiled Dataform compilation_result.json or manifest",
+        help="Path to precompiled manifest (dbt manifest.json, Dataform compilation_result.json, or Bruin parse-pipeline JSON)",
     )
     lint_parser.add_argument(
         "--json",
@@ -1243,13 +1243,13 @@ def _main_impl(argv: list[str] | None = None) -> int:
     health_parser.add_argument(
         "--dialect",
         default=None,
-        help="SQL dialect of models (dbt and Dataform; auto-inferred by default)",
+        help="SQL dialect of models (dbt, Dataform, and Bruin; auto-inferred by default)",
     )
     health_parser.add_argument(
         "--manifest",
         type=Path,
         default=None,
-        help="Path to precompiled Dataform compilation_result.json or manifest",
+        help="Path to precompiled manifest (dbt manifest.json, Dataform compilation_result.json, or Bruin parse-pipeline JSON)",
     )
     health_parser.add_argument(
         "--fail-under",
@@ -1428,13 +1428,13 @@ def _main_impl(argv: list[str] | None = None) -> int:
     docs_parser.add_argument(
         "--dialect",
         default=None,
-        help="SQL dialect of models (dbt and Dataform; auto-inferred by default)",
+        help="SQL dialect of models (dbt, Dataform, and Bruin; auto-inferred by default)",
     )
     docs_parser.add_argument(
         "--manifest",
         type=Path,
         default=None,
-        help="Path to precompiled Dataform compilation_result.json or manifest",
+        help="Path to precompiled manifest (dbt manifest.json, Dataform compilation_result.json, or Bruin parse-pipeline JSON)",
     )
     docs_parser.add_argument(
         "--output",
@@ -1656,13 +1656,13 @@ def _main_impl(argv: list[str] | None = None) -> int:
     action_parser.add_argument(
         "--dialect",
         default=None,
-        help="SQL dialect of models (dbt and Dataform; auto-inferred by default)",
+        help="SQL dialect of models (dbt, Dataform, and Bruin; auto-inferred by default)",
     )
     action_parser.add_argument(
         "--manifest",
         type=Path,
         default=None,
-        help="Path to precompiled Dataform compilation_result.json or manifest",
+        help="Path to precompiled manifest (dbt manifest.json, Dataform compilation_result.json, or Bruin parse-pipeline JSON)",
     )
     action_parser.add_argument(
         "--base-manifest",

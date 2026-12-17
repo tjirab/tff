@@ -1,6 +1,6 @@
 # Adapters API Reference
 
-tff uses the `PipelineAdapter` interface to abstract underlying transformation engines (such as SQLMesh, dbt, and Google Cloud Dataform) or proprietary orchestration engines.
+tff uses the `PipelineAdapter` interface to abstract underlying transformation engines (such as SQLMesh, dbt, Google Cloud Dataform, and Bruin) or proprietary orchestration engines.
 
 For a step-by-step tutorial on implementing a custom adapter, see the [Extending tff Guide](../extending_tff.md#4-authoring-custom-pipeline-adapters).
 
