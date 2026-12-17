@@ -19,6 +19,7 @@ from tff.bruin.manifest import (
     _discover_pipeline_dirs,
     _extract_columns_and_audits,
     _extract_depends_on,
+    _load_pipeline_from_sources,
     _load_yaml_file,
     _parse_pipeline_json,
     _parse_yaml_mapping,
@@ -905,14 +906,15 @@ def test_bruin_filename_skips_asset_entrypoint_and_cov_skips_jinja_placeholder()
 
 
 @pytest.mark.parametrize(
-    ("asset_override", "expected_query", "expect_warning"),
+    ("asset_override", "expected_query", "expect_warning", "expect_in_tree_path"),
     [
-        ({"definition_file": {"path": "../outside.sql"}}, "", True),
-        ({"executable_file": {"path": "{outside}"}}, "", True),
-        ({"path": "assets/link.sql"}, "", True),
-        ({"name": "../../outside"}, "", True),
-        ({"path": "assets/inside.sql"}, "SELECT 1 AS ok", False),
-        ({"executable_file": {"path": "../outside.sql", "content": "SELECT 42"}}, "SELECT 42", False),
+        ({"definition_file": {"path": "../outside.sql"}}, "", True, False),
+        ({"executable_file": {"path": "{outside}"}}, "", True, False),
+        ({"path": "assets/link.sql"}, "", True, False),
+        ({"name": "../../outside"}, "", True, False),
+        ({"path": "assets/inside.sql"}, "SELECT 1 AS ok", False, True),
+        ({"executable_file": {"path": "../outside.sql", "content": "SELECT 42"}}, "SELECT 42", False, False),
+        ({"type": "python", "definition_file": {"path": "../outside.py"}}, "", False, False),
     ],
 )
 def test_parse_pipeline_json_bounds_disk_reads(
@@ -921,10 +923,11 @@ def test_parse_pipeline_json_bounds_disk_reads(
     asset_override: dict,
     expected_query: str,
     expect_warning: bool,
+    expect_in_tree_path: bool,
 ) -> None:
     project_root = tmp_path / "project"
     outside_sql = _write_file(tmp_path / "outside.sql", "SELECT 99 AS secret\n")
-    _write_file(project_root / "assets" / "inside.sql", "SELECT 1 AS ok\n")
+    inside_sql = _write_file(project_root / "assets" / "inside.sql", "SELECT 1 AS ok\n")
     (project_root / "assets" / "link.sql").symlink_to(outside_sql)
 
     asset = {"name": "mart.test", "type": "duckdb.sql", **asset_override}
@@ -934,8 +937,56 @@ def test_parse_pipeline_json_bounds_disk_reads(
     with caplog.at_level("WARNING", logger="tff.bruin.manifest"):
         models = _parse_pipeline_json({"assets": [asset]}, project_root)
 
-    assert models[asset["name"]].query == expected_query
+    model = models[asset["name"]]
+    assert model.query == expected_query
+    assert model.path == (str(inside_sql.resolve()) if expect_in_tree_path else "")
     assert any("outside project root" in r.message for r in caplog.records) is expect_warning
+
+
+@pytest.mark.parametrize(
+    ("case", "ext", "body"),
+    [
+        ("outside_file", ".sql", "/* @bruin\nname: ext_sql\n@bruin */\nSELECT 99\n"),
+        ("outside_file", ".py", '""" @bruin\nname: ext_py\n@bruin """\nprint(1)\n'),
+        ("outside_file", ".r", '"@bruin\nname: ext_r\n@bruin"\nprint(1)\n'),
+        ("outside_file", ".asset.yml", "name: ext_yml\ntype: ingestr\n"),
+        ("outside_file", ".asset.yaml", "name: ext_yaml\ntype: seed\n"),
+        ("outside_dir", ".sql", "/* @bruin\nname: ext_dir\n@bruin */\nSELECT 99\n"),
+        ("inside_file", ".sql", "/* @bruin\nname: in_link\n@bruin */\nSELECT 1\n"),
+    ],
+)
+def test_load_pipeline_from_sources_bounds_symlinks(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    case: str,
+    ext: str,
+    body: str,
+) -> None:
+    pipeline_dir = tmp_path / "pipeline"
+    _write_file(pipeline_dir / "pipeline.yml", "name: demo\n")
+    outside_dir = tmp_path / "outside"
+    if case == "outside_dir":
+        _write_file(outside_dir / f"secret{ext}", body)
+        (pipeline_dir / "assets").symlink_to(outside_dir)
+    elif case == "outside_file":
+        target = _write_file(outside_dir / f"secret{ext}", body)
+        (pipeline_dir / "assets").mkdir(parents=True)
+        (pipeline_dir / "assets" / f"link{ext}").symlink_to(target)
+    else:
+        target = _write_file(pipeline_dir / "shared" / f"real{ext}", body)
+        (pipeline_dir / "assets").mkdir(parents=True)
+        (pipeline_dir / "assets" / f"link{ext}").symlink_to(target)
+
+    with caplog.at_level("WARNING", logger="tff.bruin.manifest"):
+        models = _load_pipeline_from_sources(pipeline_dir)
+
+    if case == "inside_file":
+        assert "in_link" in models
+        assert Path(models["in_link"].path).is_relative_to(pipeline_dir.resolve())
+        assert not any("outside pipeline directory" in r.message for r in caplog.records)
+    else:
+        assert models == {}
+        assert any("outside pipeline directory" in r.message for r in caplog.records)
 
 
 def test_parse_pipeline_json_resolves_once_and_reads_resolved_file(
