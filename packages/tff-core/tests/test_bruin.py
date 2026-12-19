@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from contextlib import nullcontext
 import json
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -21,6 +21,7 @@ from tff.bruin.manifest import (
     _extract_depends_on,
     _load_pipeline_from_sources,
     _load_yaml_file,
+    _merge_models,
     _parse_pipeline_json,
     _parse_yaml_mapping,
     _register_model,
@@ -748,6 +749,48 @@ def test_bruin_cross_pipeline_collision_preserved(
         assert set(models) == {"users", f"users ({(p2 / 'assets' / 'users.sql').resolve()})"}
 
     assert {m.query for m in models.values()} == {"SELECT 1", "SELECT 2"}
+
+
+@pytest.mark.parametrize(
+    ("case", "expected_keys", "expected_queries"),
+    [
+        ("empty_model_path", {"dup", "dup (dup)", "dup (dup) #2", "dup (dup) #3"}, {"SELECT 1", "SELECT 2", "SELECT 3", "SELECT 4"}),
+        ("out_of_root_same_basename", {"dup", "dup (shared.sql)", "dup (shared.sql) #2", "dup (shared.sql) #3"}, {"SELECT 1", "SELECT 2", "SELECT 3", "SELECT 4"}),
+        ("parse_pipeline_json_out_of_root", {"dup", "dup (dup.sql)", "dup (dup.sql) #2"}, {"SELECT 1", "SELECT 2", "SELECT 3"}),
+        ("windows_rel_posix_sep", {"dup", "dup (assets/sub/dup.sql)", "dup (assets/sub/dup.sql) #2"}, {"SELECT 1", "SELECT 2", "SELECT 3"}),
+    ],
+)
+def test_bruin_repeated_disambiguated_key_collisions(
+    tmp_path: Path,
+    case: str,
+    expected_keys: set[str],
+    expected_queries: set[str],
+) -> None:
+    project_root = tmp_path / "project"
+    models: dict = {}
+    if case == "empty_model_path":
+        for idx in range(1, 5):
+            _merge_models(models, {"dup": _make_model(name="dup", path="", query=f"SELECT {idx}")}, base_dir=project_root)
+    elif case == "out_of_root_same_basename":
+        for idx in range(1, 5):
+            _register_model(models, _make_model(name="dup", query=f"SELECT {idx}"), tmp_path / f"ext_{idx}" / "shared.sql", base_dir=project_root)
+    elif case == "parse_pipeline_json_out_of_root":
+        assets = [
+            {"name": "dup", "type": "duckdb.sql", "executable_file": {"path": f"../ext_{idx}/dup.sql", "content": f"SELECT {idx}"}}
+            for idx in range(1, 4)
+        ]
+        models = _parse_pipeline_json({"assets": assets}, project_root)
+    else:
+        for idx in range(1, 4):
+            _register_model(
+                models,
+                _make_model(name="dup", query=f"SELECT {idx}"),
+                PureWindowsPath(r"C:\proj\assets\sub\dup.sql"),  # type: ignore[arg-type]
+                resolved_file=PureWindowsPath(r"C:\proj\assets\sub\dup.sql"),  # type: ignore[arg-type]
+                resolved_base_dir=PureWindowsPath(r"C:\proj"),  # type: ignore[arg-type]
+            )
+    assert set(models) == expected_keys
+    assert {m.query for m in models.values()} == expected_queries
 
 
 @pytest.mark.parametrize(
