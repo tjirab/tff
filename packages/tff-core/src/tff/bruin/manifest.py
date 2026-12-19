@@ -133,22 +133,28 @@ def _register_model(
     )
     try:
         rel = (
-            str(
-                (
-                    resolved_file if resolved_file is not None else file_path.resolve()
-                ).relative_to(effective_base)
+            (
+                resolved_file if resolved_file is not None else file_path.resolve()
             )
+            .relative_to(effective_base)
+            .as_posix()
             if effective_base is not None
             else str(file_path)
         )
     except ValueError:
         rel = file_path.name
+    base_candidate = f"{key} ({rel})"
+    candidate = base_candidate
+    suffix = 2
+    while candidate in mapped:
+        candidate = f"{base_candidate} #{suffix}"
+        suffix += 1
     logger.warning(
         "Duplicate Bruin asset name '%s' at '%s'; disambiguating key to avoid dropping asset.",
         model.name,
         rel,
     )
-    mapped[f"{key} ({rel})"] = model
+    mapped[candidate] = model
 
 
 def _merge_models(

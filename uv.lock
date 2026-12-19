@@ -1717,7 +1717,7 @@ wheels = [
 
 [[package]]
 name = "tff-core"
-version = "0.30.0"
+version = "1.2.1"
 source = { editable = "packages/tff-core" }
 dependencies = [
     { name = "pydantic" },
