@@ -218,12 +218,52 @@ def _discover_pipeline_dirs(project_root: Path) -> list[Path]:
     return discovered
 
 
+def _resolve_path_safe(path: Path, *, subject: str) -> Path | None:
+    """Resolve path, logging a warning and returning None on symlink loops or OS errors."""
+    try:
+        return path.resolve()
+    except (RuntimeError, OSError) as exc:
+        logger.warning("Skipping %s: failed to resolve path: %s", subject, exc)
+        return None
+
+
+def _resolve_bounded_path(
+    path: Path,
+    resolved_root: Path,
+    *,
+    kind: str,
+    display_root: Path,
+) -> Path | None:
+    """Resolve path and verify it stays within resolved_root, logging and returning None otherwise."""
+    resolved = _resolve_path_safe(path, subject=f"{kind} '{path}'")
+    if resolved is None:
+        return None
+    if not resolved.is_relative_to(resolved_root):
+        logger.warning(
+            "Skipping %s '%s': path resolves outside pipeline directory '%s'.",
+            kind,
+            path,
+            display_root,
+        )
+        return None
+    return resolved
+
+
 def _load_pipeline_settings(pipeline_dir: Path) -> dict[str, Any]:
     """Load pipeline.yml or pipeline.yaml from a pipeline directory."""
+    resolved_dir = pipeline_dir.resolve()
     for name in ("pipeline.yml", "pipeline.yaml"):
         p = pipeline_dir / name
-        if p.is_file():
-            return _load_yaml_file(p)
+        if p.is_file() or p.is_symlink():
+            resolved_p = _resolve_bounded_path(
+                p,
+                resolved_dir,
+                kind="Bruin pipeline config",
+                display_root=pipeline_dir,
+            )
+            if resolved_p is None:
+                return {}
+            return _load_yaml_file(resolved_p)
     return {}
 
 
@@ -558,7 +598,12 @@ def _parse_pipeline_json(
                 file_path = project_root / file_path
             if not raw_path:
                 file_path = project_root / "assets" / f"{asset.get('name', 'asset')}.sql"
-            resolved_file = file_path.resolve()
+            resolved_file = _resolve_path_safe(
+                file_path,
+                subject=f"Bruin asset '{asset.get('name') or raw_path or 'asset'}' (path '{file_path}')",
+            )
+            if resolved_file is None:
+                continue
 
             sql_body: str | None = None
             content = exec_file.get("content") if isinstance(exec_file, dict) else None
@@ -603,13 +648,18 @@ def _iter_asset_files(pipeline_dir: Path) -> list[Path]:
     """Collect candidate Bruin asset files inside a pipeline directory."""
     resolved_dir = pipeline_dir.resolve()
     assets_dir = pipeline_dir / "assets"
-    search_root = assets_dir if assets_dir.is_dir() else pipeline_dir
-    if not search_root.resolve().is_relative_to(resolved_dir):
-        logger.warning(
-            "Skipping Bruin assets directory '%s': path resolves outside pipeline directory '%s'.",
+    search_root = (
+        assets_dir if (assets_dir.is_dir() or assets_dir.is_symlink()) else pipeline_dir
+    )
+    if (
+        _resolve_bounded_path(
             search_root,
-            pipeline_dir,
+            resolved_dir,
+            kind="Bruin assets directory",
+            display_root=pipeline_dir,
         )
+        is None
+    ):
         return []
     files: list[Path] = []
     for root, dirs, filenames in os.walk(search_root):
@@ -618,12 +668,15 @@ def _iter_asset_files(pipeline_dir: Path) -> list[Path]:
             lower = fname.lower()
             if lower.endswith((".sql", ".py", ".r", ".asset.yml", ".asset.yaml")):
                 candidate = Path(root) / fname
-                if not candidate.resolve().is_relative_to(resolved_dir):
-                    logger.warning(
-                        "Skipping Bruin asset '%s': path resolves outside pipeline directory '%s'.",
+                if (
+                    _resolve_bounded_path(
                         candidate,
-                        pipeline_dir,
+                        resolved_dir,
+                        kind="Bruin asset",
+                        display_root=pipeline_dir,
                     )
+                    is None
+                ):
                     continue
                 files.append(candidate)
     return files
