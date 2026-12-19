@@ -20,6 +20,8 @@ jobs:
           enable-cache: true
           python-version: ${{ matrix.python-version }}
       - run: uv sync --all-extras --frozen --python ${{ matrix.python-version }}
+      - name: Verify uv.lock editable package versions are in sync
+        run: uv run --frozen python scripts/sync_uv_lock.py --check
       - name: Run dependency audit
         run: uv run python scripts/audit.py --min-severity HIGH
       - run: uv run ruff check .

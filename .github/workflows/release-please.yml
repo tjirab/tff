@@ -16,11 +16,43 @@ jobs:
     outputs:
       release_created: ${{ steps.release.outputs['packages/tff-core--release_created'] }}
       tag_name: ${{ steps.release.outputs['packages/tff-core--tag_name'] }}
+      prs_created: ${{ steps.release.outputs.prs_created }}
+      pr_head_branch: ${{ fromJSON(steps.release.outputs.pr || '{}').headBranchName || fromJSON(steps.release.outputs.prs || '[]')[0].headBranchName }}
     steps:
       - uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
         id: release
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
+
+  sync-uv-lock:
+    runs-on: ubuntu-latest
+    needs: release-please
+    if: ${{ needs.release-please.outputs.prs_created == 'true' && needs.release-please.outputs.pr_head_branch != '' }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release-please.outputs.pr_head_branch }}
+      - name: Sync uv.lock with bumped package version
+        env:
+          PR_HEAD_BRANCH: ${{ needs.release-please.outputs.pr_head_branch }}
+        run: |
+          if [[ ! "${PR_HEAD_BRANCH}" =~ ^release-please-- ]]; then
+            echo "Refusing to update unexpected branch: ${PR_HEAD_BRANCH}" >&2
+            exit 1
+          fi
+          python3 scripts/sync_uv_lock.py
+          python3 scripts/sync_uv_lock.py --check
+          if git diff --quiet -- uv.lock; then
+            echo "uv.lock is already in sync"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add uv.lock
+          git commit -m "chore(release): sync uv.lock version with pyproject.toml"
+          git push origin "HEAD:refs/heads/${PR_HEAD_BRANCH}"
 
   publish:
     runs-on: ubuntu-latest
