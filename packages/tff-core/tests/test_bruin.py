@@ -1091,51 +1091,105 @@ def test_load_pipeline_from_sources_bounds_symlinks(
         assert any("outside pipeline directory" in r.message for r in caplog.records)
 
 
+def _spy_fs(
+    monkeypatch: pytest.MonkeyPatch,
+    assets_dir: Path,
+) -> tuple[list[Path], list[Path], list[Path | str | None]]:
+    import tff.bruin.manifest as manifest_mod
+
+    resolved_calls: list[Path] = []
+    assets_is_dir_calls: list[Path] = []
+    read_calls: list[Path | str | None] = []
+    orig_resolve, orig_is_dir, orig_read = Path.resolve, Path.is_dir, manifest_mod.read_file_safe
+
+    def _resolve(self: Path, strict: bool = False) -> Path:
+        resolved_calls.append(self)
+        return orig_resolve(self, strict=strict)
+
+    def _is_dir(self: Path) -> bool:
+        if self == assets_dir:
+            assets_is_dir_calls.append(self)
+        return orig_is_dir(self)
+
+    def _read(file_path: str | Path | None, *args: object, **kwargs: object) -> str | None:
+        read_calls.append(file_path)
+        return orig_read(file_path, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "resolve", _resolve)
+    monkeypatch.setattr(Path, "is_dir", _is_dir)
+    monkeypatch.setattr(manifest_mod, "read_file_safe", _read)
+    return resolved_calls, assets_is_dir_calls, read_calls
+
+
 def test_parse_pipeline_json_resolves_once_and_reads_resolved_file(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import tff.bruin.manifest as manifest_mod
-
     project_root = tmp_path / "project"
     inside_sql = _write_file(project_root / "assets" / "inside.sql", "SELECT 1 AS ok\n")
     link_inside = project_root / "assets" / "link_inside.sql"
     link_inside.symlink_to(inside_sql)
-    resolved_target = inside_sql.resolve()
+    unnamed_a = _write_file(project_root / "assets" / "staging" / "unnamed_a.sql", "SELECT 2 AS a\n")
+    unnamed_b = _write_file(project_root / "assets" / "staging" / "unnamed_b.sql", "SELECT 3 AS b\n")
+    resolved_root = project_root.resolve()
+    resolved_target, resolved_a, resolved_b = inside_sql.resolve(), unnamed_a.resolve(), unnamed_b.resolve()
 
-    resolved_calls: list[Path] = []
-    orig_resolve = Path.resolve
-
-    def _spy_resolve(self: Path, strict: bool = False) -> Path:
-        resolved_calls.append(self)
-        return orig_resolve(self, strict=strict)
-
-    read_calls: list[Path | str | None] = []
-    orig_read = manifest_mod.read_file_safe
-
-    def _spy_read(file_path: str | Path | None, *args: object, **kwargs: object) -> str | None:
-        read_calls.append(file_path)
-        return orig_read(file_path, *args, **kwargs)  # type: ignore[arg-type]
-
-    monkeypatch.setattr(Path, "resolve", _spy_resolve)
-    monkeypatch.setattr(manifest_mod, "read_file_safe", _spy_read)
-
+    resolved_calls, assets_is_dir_calls, read_calls = _spy_fs(monkeypatch, resolved_root / "assets")
     models = _parse_pipeline_json(
         {
             "assets": [
                 {"name": "dup", "type": "duckdb.sql", "path": "assets/inside.sql"},
                 {"name": "dup", "type": "duckdb.sql", "path": "assets/link_inside.sql"},
+                {"type": "duckdb.sql", "path": "assets/staging/unnamed_a.sql"},
+                {"type": "duckdb.sql", "path": "assets/staging/unnamed_b.sql"},
             ]
         },
         project_root,
     )
 
-    assert len(models) == 2
-    assert all(m.query == "SELECT 1 AS ok" for m in models.values())
-    assert all(m.path == str(resolved_target) for m in models.values())
-    assert read_calls == [resolved_target, resolved_target]
+    assert set(models) == {"dup", "dup (assets/inside.sql)", "staging.unnamed_a", "staging.unnamed_b"}
+    assert models["dup"].query == "SELECT 1 AS ok" and models["dup"].path == str(resolved_target)
+    assert models["dup (assets/inside.sql)"].query == "SELECT 1 AS ok"
+    assert models["dup (assets/inside.sql)"].path == str(resolved_target)
+    assert models["staging.unnamed_a"].query == "SELECT 2 AS a"
+    assert models["staging.unnamed_b"].query == "SELECT 3 AS b"
+    assert read_calls == [resolved_target, resolved_target, resolved_a, resolved_b]
+    assert assets_is_dir_calls == [resolved_root / "assets"]
     assert resolved_calls == [
         project_root,
+        resolved_root / "assets",
         project_root / "assets" / "inside.sql",
         link_inside,
+        project_root / "assets" / "staging" / "unnamed_a.sql",
+        project_root / "assets" / "staging" / "unnamed_b.sql",
+    ]
+
+
+def test_load_pipeline_from_sources_resolves_once(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pipeline_dir = tmp_path / "pipeline"
+    _write_file(pipeline_dir / "pipeline.yml", "name: demo\n")
+    dup_a = _write_file(pipeline_dir / "assets" / "dup_a.sql", "/* @bruin\nname: dup\n@bruin */\nSELECT 1\n")
+    (pipeline_dir / "assets" / "dup_link.sql").symlink_to(dup_a)
+    unnamed_a = _write_file(pipeline_dir / "assets" / "staging" / "unnamed_a.sql", "SELECT 2\n")
+    unnamed_b = _write_file(pipeline_dir / "assets" / "staging" / "unnamed_b.sql", "SELECT 3\n")
+    resolved_pipeline = pipeline_dir.resolve()
+    resolved_assets = (pipeline_dir / "assets").resolve()
+    resolved_dup_a, resolved_a, resolved_b = dup_a.resolve(), unnamed_a.resolve(), unnamed_b.resolve()
+
+    resolved_calls, assets_is_dir_calls, read_calls = _spy_fs(monkeypatch, resolved_pipeline / "assets")
+    models = _load_pipeline_from_sources(pipeline_dir)
+
+    assert set(models) == {"dup", "dup (assets/dup_a.sql)", "staging.unnamed_a", "staging.unnamed_b"}
+    assert read_calls == [resolved_dup_a, resolved_dup_a, resolved_a, resolved_b]
+    assert assets_is_dir_calls == [resolved_pipeline / "assets"]
+    assert resolved_calls == [
+        pipeline_dir,
+        resolved_pipeline / "assets",
+        resolved_assets / "dup_a.sql",
+        resolved_assets / "dup_link.sql",
+        resolved_assets / "staging" / "unnamed_a.sql",
+        resolved_assets / "staging" / "unnamed_b.sql",
     ]
