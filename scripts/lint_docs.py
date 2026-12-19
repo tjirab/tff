@@ -197,7 +197,7 @@ class _HtmlAuditParser(HTMLParser):
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
-        self._stack: list[tuple[str, bool, bool]] = []
+        self._stack: list[tuple[str, bool, bool, bool]] = []
         self._skip_depth = 0
         self._nav_depth = 0
         self._active_blocks: list[tuple[str, int, list[str]]] = []
@@ -210,33 +210,32 @@ class _HtmlAuditParser(HTMLParser):
         classes = (attr_map.get("class") or "").split()
         is_skip = tag in _SKIP_TAGS or "arithmatex" in classes
         is_nav = tag == "nav"
-        self._stack.append((tag, is_skip, is_nav))
 
         if is_skip:
             self._skip_depth += 1
         if is_nav:
             self._nav_depth += 1
 
-        if self._skip_depth == 0:
-            if tag == "p":
-                self._active_blocks.append(("p", self.getpos()[0], []))
-            elif tag == "li" and self._nav_depth == 0:
-                self._active_blocks.append(("li", self.getpos()[0], []))
+        pushed_block = False
+        if self._skip_depth == 0 and (
+            tag == "p" or (tag in ("li", "td", "th") and self._nav_depth == 0)
+        ):
+            self._active_blocks.append((tag, self.getpos()[0], []))
+            pushed_block = True
+        self._stack.append((tag, is_skip, is_nav, pushed_block))
 
     def handle_endtag(self, tag: str) -> None:
         if tag in _VOID_TAGS:
             return
+        if not any(open_tag == tag for open_tag, _, _, _ in self._stack):
+            return
         while self._stack:
-            open_tag, is_skip, is_nav = self._stack.pop()
+            open_tag, is_skip, is_nav, pushed_block = self._stack.pop()
             if is_skip:
                 self._skip_depth = max(0, self._skip_depth - 1)
             if is_nav:
                 self._nav_depth = max(0, self._nav_depth - 1)
-            if (
-                open_tag in ("p", "li")
-                and self._active_blocks
-                and self._active_blocks[-1][0] == open_tag
-            ):
+            if pushed_block:
                 btag, bline, chunks = self._active_blocks.pop()
                 self.blocks.append((btag, bline, "".join(chunks)))
             if open_tag == tag:

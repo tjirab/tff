@@ -54,6 +54,9 @@ def test_doc_violation_format() -> None:
         ("Flow A $\\leftarrow$ B and $\\leftrightarrow$ C\n", ["DOC004"]),
         (r"Flow A → B and `$\rightarrow$` inline" + "\n", []),
         ("$$\nA \\rightarrow B\n$$\n", []),
+        ("---\n* item after hr\n", []),
+        ("| col |\n| --- |\n| val |\n* item after table\n", []),
+        ("* Parent item\n  continued text\n* Next item\n", []),
     ],
 )
 def test_check_markdown_content(content: str, expected_codes: list[str]) -> None:
@@ -75,6 +78,23 @@ def test_check_markdown_content(content: str, expected_codes: list[str]) -> None
         ("<pre><code>#### heading\n* item\n$M$</code></pre>", []),
         ("<nav><ul><li>\n  1. Section Title\n</li></ul></nav>", []),
         ("<p>Valid paragraph<img src='x.png'><br>done.</p>", []),
+        ("<p>Line 1<br/>Line 2</p>", []),
+        ("<pre><code>text</span><p>$M$</p></code></pre>", []),
+        ("<nav><ul><li></span></li><li>#### Nav Heading</li></ul></nav>", []),
+        ("<p>Intro</span>\n* unrendered item</p>", ["DOC101"]),
+        ("<p><span>unclosed $M$</p>", ["DOC103"]),
+        ("<ul><li>outer <pre><li>skipped</li></pre> $M$</li></ul>", ["DOC103"]),
+        ("<ul><li>outer <nav><li>skipped</li></nav>\n#### Heading</li></ul>", ["DOC102"]),
+        ("<table><tr><td>Value $M$</td></tr></table>", ["DOC103"]),
+        ("<table><tr><th>Metric $$x + y$$</th></tr></table>", ["DOC103"]),
+        ("<table><tr><td>#### Cell heading</td></tr></table>", ["DOC102"]),
+        ("<table><tr><th>## Header cell</th></tr></table>", ["DOC102"]),
+        (
+            '<table><tr><td><span class="arithmatex">\\(M\\)</span> <code>$x$</code>\n* ok</td></tr></table>',
+            [],
+        ),
+        ("<nav><table><tr><th>## Ignored</th><td>$M$</td></tr></table></nav>", []),
+        ("<pre><table><tr><th>## Ignored</th><td>$M$</td></tr></table></pre>", []),
     ],
 )
 def test_check_html_content(html_text: str, expected_codes: list[str]) -> None:
