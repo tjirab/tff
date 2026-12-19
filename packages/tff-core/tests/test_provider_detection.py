@@ -359,6 +359,75 @@ class TestProviderDetectionEdgeCases:
         with patch.object(Path, "read_text", autospec=True, side_effect=selective_read):
             assert _detect_provider_from_models(tmp_path) == "bruin"
 
+    @pytest.mark.parametrize(
+        ("subdir", "filename", "content"),
+        [
+            ("assets", "escape.asset.yml", "name: ext\n"),
+            ("assets", "escape.sql", "/* @bruin @bruin */"),
+            ("models", "escape.sql", "MODEL (name x); SELECT 1"),
+        ],
+    )
+    def test_detect_provider_from_models_rejects_symlink_escape(
+        self, tmp_path: Path, subdir: str, filename: str, content: str
+    ):
+        project, outside = tmp_path / "project", tmp_path / "outside"
+        (project / subdir).mkdir(parents=True)
+        outside.mkdir()
+        target = outside / filename
+        target.write_text(content)
+        (project / subdir / filename).symlink_to(target)
+        assert _detect_provider_from_models(project) is None
+
+    @pytest.mark.parametrize(
+        ("subdir", "filename", "content"),
+        [
+            ("assets", "ext.asset.yml", "name: ext\n"),
+            ("models", "ext.sql", "MODEL (name x); SELECT 1"),
+        ],
+    )
+    def test_detect_provider_from_models_rejects_symlinked_base_dir(
+        self, tmp_path: Path, subdir: str, filename: str, content: str
+    ):
+        project, outside = tmp_path / "project", tmp_path / "outside"
+        project.mkdir()
+        outside.mkdir()
+        (outside / filename).write_text(content)
+        (project / subdir).symlink_to(outside)
+        assert _detect_provider_from_models(project) is None
+
+    @pytest.mark.parametrize(
+        ("subdir", "files", "expected"),
+        [
+            ("assets", {"01_blocked.sql": "SELECT 1", "02_ok.sql": "/* @bruin @bruin */"}, "bruin"),
+            ("models", {"01_ok.sql": "MODEL (name x); SELECT 1", "02_blocked.sql": "SELECT 1"}, "sqlmesh"),
+        ],
+    )
+    def test_detect_provider_from_models_stat_permission_error_continues(
+        self, tmp_path: Path, subdir: str, files: dict[str, str], expected: str
+    ):
+        d = tmp_path / subdir
+        d.mkdir()
+        for name, content in files.items():
+            (d / name).write_text(content)
+        orig_is_file = Path.is_file
+
+        def selective_is_file(self: Path, *args, **kwargs):
+            if self.name.endswith("_blocked.sql"):
+                raise PermissionError("Permission denied")
+            return orig_is_file(self, *args, **kwargs)
+
+        with patch.object(Path, "is_file", autospec=True, side_effect=selective_is_file):
+            assert _detect_provider_from_models(tmp_path) == expected
+
+    def test_detect_provider_from_models_skips_symlink_loop(self, tmp_path: Path):
+        models_dir = tmp_path / "models"
+        models_dir.mkdir()
+        a, b = models_dir / "01_a.sql", models_dir / "01_b.sql"
+        a.symlink_to(b)
+        b.symlink_to(a)
+        (models_dir / "02_ok.sql").write_text("MODEL (name x); SELECT 1")
+        assert _detect_provider_from_models(tmp_path) == "sqlmesh"
+
     def test_detect_provider_from_models_assets_max_files_limit(self, tmp_path: Path):
         assets_dir = tmp_path / "assets"
         assets_dir.mkdir()
