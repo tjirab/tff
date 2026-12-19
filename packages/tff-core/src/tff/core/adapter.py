@@ -361,8 +361,21 @@ def is_bruin_project(project_root: Path) -> bool:
 _MAX_PROVIDER_DETECTION_FILES = 30
 
 
-def _iter_pruned_files(base_dir: Path, extensions: tuple[str, ...]) -> Iterator[Path]:
-    """Yield files under base_dir matching extensions, pruning _SKIP_DIRS and dot-directories."""
+def _iter_pruned_files(
+    base_dir: Path,
+    extensions: tuple[str, ...],
+    project_root: Path | None = None,
+) -> Iterator[Path]:
+    """Yield files under base_dir matching extensions, pruning _SKIP_DIRS and dot-directories.
+
+    Skips entries whose resolved path escapes base_dir (or project_root when provided)
+    as well as entries that fail path resolution or stat checks.
+    """
+    resolved_base = base_dir.resolve()
+    if project_root is not None and not resolved_base.is_relative_to(
+        project_root.resolve()
+    ):
+        return
     for root, dirs, filenames in os.walk(base_dir):
         dirs[:] = sorted(
             d for d in dirs if d not in _SKIP_DIRS and not d.startswith(".")
@@ -371,8 +384,15 @@ def _iter_pruned_files(base_dir: Path, extensions: tuple[str, ...]) -> Iterator[
             if not fname.lower().endswith(extensions):
                 continue
             file_path = Path(root) / fname
-            if file_path.is_file():
-                yield file_path
+            try:
+                resolved_path = file_path.resolve()
+                if not resolved_path.is_relative_to(resolved_base):
+                    continue
+                if not file_path.is_file():
+                    continue
+            except (OSError, RuntimeError):
+                continue
+            yield file_path
 
 
 def _detect_provider_from_models(project_root: Path) -> str | None:
@@ -382,7 +402,9 @@ def _detect_provider_from_models(project_root: Path) -> str | None:
         checked_assets = 0
         try:
             for file_path in _iter_pruned_files(
-                assets_dir, (".asset.yml", ".asset.yaml", ".sql", ".py", ".r")
+                assets_dir,
+                (".asset.yml", ".asset.yaml", ".sql", ".py", ".r"),
+                project_root=project_root,
             ):
                 if file_path.name.lower().endswith((".asset.yml", ".asset.yaml")):
                     return "bruin"
@@ -407,7 +429,9 @@ def _detect_provider_from_models(project_root: Path) -> str | None:
     checked_files = 0
 
     try:
-        for file_path in _iter_pruned_files(models_dir, (".sql", ".py")):
+        for file_path in _iter_pruned_files(
+            models_dir, (".sql", ".py"), project_root=project_root
+        ):
             checked_files += 1
             if checked_files > _MAX_PROVIDER_DETECTION_FILES:
                 break
