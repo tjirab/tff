@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.2.2](https://github.com/tjirab/tff/compare/v1.2.1...v1.2.2) (2026-12-21)
+
+
+### Bug Fixes
+
+* **adapter:** bound symlinks and guard per-entry stat OSError ([#551](https://github.com/tjirab/tff/issues/551)) ([68c4d5e](https://github.com/tjirab/tff/commit/68c4d5e1c8f47342f04d42e44479613d346ae6aa))
+
+
+### Performance Improvements
+
+* **bruin:** hoist resolved assets_dir and reuse resolved paths ([#558](https://github.com/tjirab/tff/issues/558)) ([63932c0](https://github.com/tjirab/tff/commit/63932c0e0b3a2e0ebef03db2c2c90ce8decf890d))
+
 ## [1.2.1](https://github.com/tjirab/tff/compare/v1.2.0...v1.2.1) (2026-12-17)
 
 
