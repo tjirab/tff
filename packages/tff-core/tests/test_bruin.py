@@ -1189,7 +1189,13 @@ def test_load_pipeline_settings_bounds_symlinks(
 
 @pytest.mark.parametrize(
     "case",
-    ["static_asset_loop", "static_assets_dir_loop", "json_asset_loop", "json_oserror"],
+    [
+        "static_asset_loop",
+        "static_assets_dir_loop",
+        "json_asset_loop",
+        "json_loop_nonraising_resolve",
+        "json_oserror",
+    ],
 )
 def test_bruin_symlink_loops_and_oserror_skipped(
     tmp_path: Path,
@@ -1201,11 +1207,20 @@ def test_bruin_symlink_loops_and_oserror_skipped(
     _write_file(pipeline_dir / "pipeline.yml", "name: demo\n")
     if case != "static_assets_dir_loop":
         _write_file(pipeline_dir / "assets" / "good.sql", "/* @bruin\nname: good\n@bruin */\nSELECT 1 AS id\n")
-    if case in ("static_asset_loop", "json_asset_loop"):
+    if case in ("static_asset_loop", "json_asset_loop", "json_loop_nonraising_resolve"):
         a = pipeline_dir / "assets" / "a.sql"
         b = pipeline_dir / "assets" / "b.sql"
         a.symlink_to(b)
         b.symlink_to(a)
+        if case == "json_loop_nonraising_resolve":
+            orig_resolve = Path.resolve
+
+            def _nonraising_resolve(self: Path, strict: bool = False) -> Path:
+                if self == a:
+                    return self
+                return orig_resolve(self, strict=strict)
+
+            monkeypatch.setattr(Path, "resolve", _nonraising_resolve)
     elif case == "static_assets_dir_loop":
         a_dir = pipeline_dir / "assets"
         b_dir = pipeline_dir / "assets_loop"
@@ -1226,7 +1241,7 @@ def test_bruin_symlink_loops_and_oserror_skipped(
         if case.startswith("static_"):
             models = _load_pipeline_from_sources(pipeline_dir)
         else:
-            bad_name = "a.sql" if case == "json_asset_loop" else "bad.sql"
+            bad_name = "a.sql" if "loop" in case else "bad.sql"
             models = _parse_pipeline_json(
                 {
                     "assets": [

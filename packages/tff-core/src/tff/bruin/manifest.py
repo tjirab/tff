@@ -221,7 +221,15 @@ def _discover_pipeline_dirs(project_root: Path) -> list[Path]:
 def _resolve_path_safe(path: Path, *, subject: str) -> Path | None:
     """Resolve path, logging a warning and returning None on symlink loops or OS errors."""
     try:
-        return path.resolve()
+        resolved = path.resolve()
+        # Python 3.13+ Path.resolve(strict=False) silently returns unresolved symlink loops
+        # instead of raising RuntimeError; stat() forces the OS to detect ELOOP while
+        # still permitting non-existent paths (e.g. inline manifest assets).
+        try:
+            resolved.stat()
+        except FileNotFoundError:
+            pass
+        return resolved
     except (RuntimeError, OSError) as exc:
         logger.warning("Skipping %s: failed to resolve path: %s", subject, exc)
         return None
