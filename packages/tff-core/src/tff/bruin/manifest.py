@@ -83,10 +83,19 @@ def _asset_stem(path: Path) -> str:
     return path.stem
 
 
-def _resolve_assets_base_dir(resolved_pipeline_dir: Path) -> Path:
+def _resolve_assets_base_dir(
+    resolved_pipeline_dir: Path,
+    *,
+    display_pipeline_dir: Path | None = None,
+) -> Path | None:
     """Resolve a pipeline's assets base directory once (assets/ if present, else pipeline dir)."""
     assets_dir = resolved_pipeline_dir / "assets"
-    return assets_dir.resolve() if assets_dir.is_dir() else resolved_pipeline_dir
+    if assets_dir.is_dir() or assets_dir.is_symlink():
+        return _resolve_path_safe(
+            assets_dir,
+            subject=f"Bruin assets directory '{(display_pipeline_dir or resolved_pipeline_dir) / 'assets'}'",
+        )
+    return resolved_pipeline_dir
 
 
 def _default_asset_name(
@@ -227,12 +236,68 @@ def _discover_pipeline_dirs(project_root: Path) -> list[Path]:
     return discovered
 
 
-def _load_pipeline_settings(pipeline_dir: Path) -> dict[str, Any]:
+def _resolve_path_safe(path: Path, *, subject: str) -> Path | None:
+    """Resolve path, logging a warning and returning None on symlink loops or OS errors."""
+    try:
+        resolved = path.resolve()
+        # Python 3.13+ Path.resolve(strict=False) silently returns unresolved symlink loops
+        # instead of raising RuntimeError; stat() forces the OS to detect ELOOP while
+        # still permitting non-existent paths (e.g. inline manifest assets).
+        try:
+            resolved.stat()
+        except FileNotFoundError:
+            pass
+        return resolved
+    except (RuntimeError, OSError) as exc:
+        logger.warning("Skipping %s: failed to resolve path: %s", subject, exc)
+        return None
+
+
+def _resolve_bounded_path(
+    path: Path,
+    resolved_root: Path,
+    *,
+    kind: str,
+    display_root: Path,
+) -> Path | None:
+    """Resolve path and verify it stays within resolved_root, logging and returning None otherwise."""
+    resolved = _resolve_path_safe(path, subject=f"{kind} '{path}'")
+    if resolved is None:
+        return None
+    if not resolved.is_relative_to(resolved_root):
+        logger.warning(
+            "Skipping %s '%s': path resolves outside pipeline directory '%s'.",
+            kind,
+            path,
+            display_root,
+        )
+        return None
+    return resolved
+
+
+def _load_pipeline_settings(
+    pipeline_dir: Path,
+    *,
+    resolved_pipeline_dir: Path | None = None,
+) -> dict[str, Any]:
     """Load pipeline.yml or pipeline.yaml from a pipeline directory."""
+    resolved_dir = (
+        resolved_pipeline_dir
+        if resolved_pipeline_dir is not None
+        else pipeline_dir.resolve()
+    )
     for name in ("pipeline.yml", "pipeline.yaml"):
         p = pipeline_dir / name
-        if p.is_file():
-            return _load_yaml_file(p)
+        if p.is_file() or p.is_symlink():
+            resolved_p = _resolve_bounded_path(
+                p,
+                resolved_dir,
+                kind="Bruin pipeline config",
+                display_root=pipeline_dir,
+            )
+            if resolved_p is None:
+                return {}
+            return _load_yaml_file(resolved_p)
     return {}
 
 
@@ -540,7 +605,10 @@ def _parse_pipeline_json(
     pipelines = data if isinstance(data, list) else [data]
     mapped: dict[str, ModelRepresentation] = {}
     resolved_root = project_root.resolve()
-    resolved_assets_dir = _resolve_assets_base_dir(resolved_root)
+    resolved_assets_dir = (
+        _resolve_assets_base_dir(resolved_root, display_pipeline_dir=project_root)
+        or resolved_root
+    )
 
     for pipeline in pipelines:
         if not isinstance(pipeline, dict):
@@ -570,7 +638,12 @@ def _parse_pipeline_json(
                 file_path = project_root / file_path
             if not raw_path:
                 file_path = project_root / "assets" / f"{asset.get('name', 'asset')}.sql"
-            resolved_file = file_path.resolve()
+            resolved_file = _resolve_path_safe(
+                file_path,
+                subject=f"Bruin asset '{asset.get('name') or raw_path or 'asset'}' (path '{file_path}')",
+            )
+            if resolved_file is None:
+                continue
 
             sql_body: str | None = None
             content = exec_file.get("content") if isinstance(exec_file, dict) else None
@@ -616,9 +689,11 @@ def _iter_asset_files(
     pipeline_dir: Path,
     *,
     resolved_pipeline_dir: Path,
-    resolved_assets_dir: Path,
+    resolved_assets_dir: Path | None,
 ) -> list[tuple[Path, Path]]:
     """Collect (asset_path, resolved_asset_path) pairs inside a pipeline directory."""
+    if resolved_assets_dir is None:
+        return []
     if not resolved_assets_dir.is_relative_to(resolved_pipeline_dir):
         logger.warning(
             "Skipping Bruin assets directory '%s': path resolves outside pipeline directory '%s'.",
@@ -633,13 +708,13 @@ def _iter_asset_files(
             lower = fname.lower()
             if lower.endswith((".sql", ".py", ".r", ".asset.yml", ".asset.yaml")):
                 candidate = Path(root) / fname
-                resolved_candidate = candidate.resolve()
-                if not resolved_candidate.is_relative_to(resolved_pipeline_dir):
-                    logger.warning(
-                        "Skipping Bruin asset '%s': path resolves outside pipeline directory '%s'.",
-                        candidate,
-                        pipeline_dir,
-                    )
+                resolved_candidate = _resolve_bounded_path(
+                    candidate,
+                    resolved_pipeline_dir,
+                    kind="Bruin asset",
+                    display_root=pipeline_dir,
+                )
+                if resolved_candidate is None:
                     continue
                 files.append((candidate, resolved_candidate))
     return files
@@ -650,9 +725,15 @@ def _load_pipeline_from_sources(
     dialect: str | None = None,
 ) -> dict[str, ModelRepresentation]:
     """Parse a Bruin pipeline directly from pipeline.yml and assets/ without CLI."""
-    pipeline_settings = _load_pipeline_settings(pipeline_dir)
     resolved_pipeline_dir = pipeline_dir.resolve()
-    resolved_assets_dir = _resolve_assets_base_dir(resolved_pipeline_dir)
+    pipeline_settings = _load_pipeline_settings(
+        pipeline_dir,
+        resolved_pipeline_dir=resolved_pipeline_dir,
+    )
+    resolved_assets_dir = _resolve_assets_base_dir(
+        resolved_pipeline_dir,
+        display_pipeline_dir=pipeline_dir,
+    )
     mapped: dict[str, ModelRepresentation] = {}
 
     for asset_path, resolved_asset_path in _iter_asset_files(

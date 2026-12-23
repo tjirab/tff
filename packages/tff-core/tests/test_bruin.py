@@ -20,6 +20,7 @@ from tff.bruin.manifest import (
     _extract_columns_and_audits,
     _extract_depends_on,
     _load_pipeline_from_sources,
+    _load_pipeline_settings,
     _load_yaml_file,
     _merge_models,
     _parse_pipeline_json,
@@ -1187,9 +1188,124 @@ def test_load_pipeline_from_sources_resolves_once(
     assert assets_is_dir_calls == [resolved_pipeline / "assets"]
     assert resolved_calls == [
         pipeline_dir,
+        pipeline_dir / "pipeline.yml",
         resolved_pipeline / "assets",
         resolved_assets / "dup_a.sql",
         resolved_assets / "dup_link.sql",
         resolved_assets / "staging" / "unnamed_a.sql",
         resolved_assets / "staging" / "unnamed_b.sql",
     ]
+
+
+@pytest.mark.parametrize(
+    ("filename", "mode", "expect_loaded", "expect_warning_substr"),
+    [
+        ("pipeline.yml", "outside", False, "outside pipeline directory"),
+        ("pipeline.yaml", "outside", False, "outside pipeline directory"),
+        ("pipeline.yml", "loop", False, "failed to resolve path"),
+        ("pipeline.yml", "inside", True, None),
+    ],
+)
+def test_load_pipeline_settings_bounds_symlinks(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    filename: str,
+    mode: str,
+    expect_loaded: bool,
+    expect_warning_substr: str | None,
+) -> None:
+    pipeline_dir = tmp_path / "pipeline"
+    _write_file(pipeline_dir / "assets" / "m.sql", "/* @bruin\nname: m\n@bruin */\nSELECT 1 AS id\n")
+    cfg_yaml = "default_connections:\n  google_cloud_platform: prod\n"
+    if mode == "outside":
+        target = _write_file(tmp_path / "outside.yml", cfg_yaml)
+        (pipeline_dir / filename).symlink_to(target)
+    elif mode == "loop":
+        p_yml = pipeline_dir / "pipeline.yml"
+        p_yaml = pipeline_dir / "pipeline.yaml"
+        p_yml.symlink_to(p_yaml)
+        p_yaml.symlink_to(p_yml)
+    else:
+        target = _write_file(pipeline_dir / "config" / "real.yml", cfg_yaml)
+        (pipeline_dir / filename).symlink_to(target)
+
+    with caplog.at_level("WARNING", logger="tff.bruin.manifest"):
+        settings = _load_pipeline_settings(pipeline_dir)
+        models = _load_pipeline_from_sources(pipeline_dir)
+
+    expected_settings = {"default_connections": {"google_cloud_platform": "prod"}} if expect_loaded else {}
+    assert settings == expected_settings
+    assert models["m"].dialect == ("bigquery" if expect_loaded else "duckdb")
+    if expect_warning_substr is None:
+        assert not caplog.records
+    else:
+        assert any(expect_warning_substr in r.message for r in caplog.records)
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "static_asset_loop",
+        "static_assets_dir_loop",
+        "json_asset_loop",
+        "json_loop_nonraising_resolve",
+        "json_oserror",
+    ],
+)
+def test_bruin_symlink_loops_and_oserror_skipped(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    case: str,
+) -> None:
+    pipeline_dir = tmp_path / "pipeline"
+    _write_file(pipeline_dir / "pipeline.yml", "name: demo\n")
+    if case != "static_assets_dir_loop":
+        _write_file(pipeline_dir / "assets" / "good.sql", "/* @bruin\nname: good\n@bruin */\nSELECT 1 AS id\n")
+    if case in ("static_asset_loop", "json_asset_loop", "json_loop_nonraising_resolve"):
+        a = pipeline_dir / "assets" / "a.sql"
+        b = pipeline_dir / "assets" / "b.sql"
+        a.symlink_to(b)
+        b.symlink_to(a)
+        if case == "json_loop_nonraising_resolve":
+            orig_resolve = Path.resolve
+
+            def _nonraising_resolve(self: Path, strict: bool = False) -> Path:
+                if self == a:
+                    return self
+                return orig_resolve(self, strict=strict)
+
+            monkeypatch.setattr(Path, "resolve", _nonraising_resolve)
+    elif case == "static_assets_dir_loop":
+        a_dir = pipeline_dir / "assets"
+        b_dir = pipeline_dir / "assets_loop"
+        a_dir.symlink_to(b_dir)
+        b_dir.symlink_to(a_dir)
+    else:
+        bad = _write_file(pipeline_dir / "assets" / "bad.sql", "SELECT 2 AS bad\n")
+        orig_resolve = Path.resolve
+
+        def _failing_resolve(self: Path, strict: bool = False) -> Path:
+            if self == bad:
+                raise OSError("io error")
+            return orig_resolve(self, strict=strict)
+
+        monkeypatch.setattr(Path, "resolve", _failing_resolve)
+
+    with caplog.at_level("WARNING", logger="tff.bruin.manifest"):
+        if case.startswith("static_"):
+            models = _load_pipeline_from_sources(pipeline_dir)
+        else:
+            bad_name = "a.sql" if "loop" in case else "bad.sql"
+            models = _parse_pipeline_json(
+                {
+                    "assets": [
+                        {"name": "bad", "type": "duckdb.sql", "path": f"assets/{bad_name}"},
+                        {"name": "good", "type": "duckdb.sql", "path": "assets/good.sql"},
+                    ]
+                },
+                pipeline_dir,
+            )
+
+    assert set(models) == (set() if case == "static_assets_dir_loop" else {"good"})
+    assert any("failed to resolve path" in r.message for r in caplog.records)
