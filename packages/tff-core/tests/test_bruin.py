@@ -1122,6 +1122,19 @@ def _spy_fs(
     return resolved_calls, assets_is_dir_calls, read_calls
 
 
+def _spy_config_is_file(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
+    config_is_file_calls: list[Path] = []
+    orig_is_file = Path.is_file
+
+    def _is_file(self: Path) -> bool:
+        if self.name in ("pipeline.yml", "pipeline.yaml"):
+            config_is_file_calls.append(self)
+        return orig_is_file(self)
+
+    monkeypatch.setattr(Path, "is_file", _is_file)
+    return config_is_file_calls
+
+
 def test_parse_pipeline_json_resolves_once_and_reads_resolved_file(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1180,15 +1193,7 @@ def test_load_pipeline_from_sources_resolves_once(
     resolved_assets = (pipeline_dir / "assets").resolve()
     resolved_dup_a, resolved_a, resolved_b = dup_a.resolve(), unnamed_a.resolve(), unnamed_b.resolve()
 
-    config_is_file_calls: list[Path] = []
-    orig_is_file = Path.is_file
-
-    def _is_file(self: Path) -> bool:
-        if self.name in ("pipeline.yml", "pipeline.yaml"):
-            config_is_file_calls.append(self)
-        return orig_is_file(self)
-
-    monkeypatch.setattr(Path, "is_file", _is_file)
+    config_is_file_calls = _spy_config_is_file(monkeypatch)
     resolved_calls, assets_is_dir_calls, read_calls = _spy_fs(monkeypatch, resolved_pipeline / "assets")
     models = _load_pipeline_from_sources(pipeline_dir)
 
@@ -1205,6 +1210,38 @@ def test_load_pipeline_from_sources_resolves_once(
         resolved_assets / "staging" / "unnamed_a.sql",
         resolved_assets / "staging" / "unnamed_b.sql",
     ]
+
+
+@pytest.mark.parametrize(
+    ("config_filename", "expected_models", "expected_checked_names"),
+    [
+        ("pipeline.yml", {"annotated", "staging.plain_a", "staging.plain_b"}, ["pipeline.yml"]),
+        ("pipeline.yaml", {"annotated", "staging.plain_a", "staging.plain_b"}, ["pipeline.yml", "pipeline.yaml"]),
+        (None, {"annotated"}, ["pipeline.yml", "pipeline.yaml"]),
+    ],
+)
+def test_load_pipeline_from_sources_checks_pipeline_config_once(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    config_filename: str | None,
+    expected_models: set[str],
+    expected_checked_names: list[str],
+) -> None:
+    pipeline_dir = tmp_path / "pipeline"
+    if config_filename is not None:
+        _write_file(pipeline_dir / config_filename, "name: demo\n")
+    _write_file(
+        pipeline_dir / "assets" / "annotated.sql",
+        "/* @bruin\nname: annotated\n@bruin */\nSELECT 1\n",
+    )
+    _write_file(pipeline_dir / "assets" / "staging" / "plain_a.sql", "SELECT 2\n")
+    _write_file(pipeline_dir / "assets" / "staging" / "plain_b.sql", "SELECT 3\n")
+
+    config_is_file_calls = _spy_config_is_file(monkeypatch)
+    models = _load_pipeline_from_sources(pipeline_dir)
+
+    assert set(models) == expected_models
+    assert config_is_file_calls == [pipeline_dir / name for name in expected_checked_names]
 
 
 @pytest.mark.parametrize(
