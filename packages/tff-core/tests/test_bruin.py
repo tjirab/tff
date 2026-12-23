@@ -1180,12 +1180,22 @@ def test_load_pipeline_from_sources_resolves_once(
     resolved_assets = (pipeline_dir / "assets").resolve()
     resolved_dup_a, resolved_a, resolved_b = dup_a.resolve(), unnamed_a.resolve(), unnamed_b.resolve()
 
+    config_is_file_calls: list[Path] = []
+    orig_is_file = Path.is_file
+
+    def _is_file(self: Path) -> bool:
+        if self.name in ("pipeline.yml", "pipeline.yaml"):
+            config_is_file_calls.append(self)
+        return orig_is_file(self)
+
+    monkeypatch.setattr(Path, "is_file", _is_file)
     resolved_calls, assets_is_dir_calls, read_calls = _spy_fs(monkeypatch, resolved_pipeline / "assets")
     models = _load_pipeline_from_sources(pipeline_dir)
 
     assert set(models) == {"dup", "dup (assets/dup_a.sql)", "staging.unnamed_a", "staging.unnamed_b"}
     assert read_calls == [resolved_dup_a, resolved_dup_a, resolved_a, resolved_b]
     assert assets_is_dir_calls == [resolved_pipeline / "assets"]
+    assert config_is_file_calls == [pipeline_dir / "pipeline.yml"]
     assert resolved_calls == [
         pipeline_dir,
         pipeline_dir / "pipeline.yml",
@@ -1198,12 +1208,15 @@ def test_load_pipeline_from_sources_resolves_once(
 
 
 @pytest.mark.parametrize(
-    ("filename", "mode", "expect_loaded", "expect_warning_substr"),
+    ("filename", "mode", "expect_settings", "expect_headerless", "expect_warning_substr"),
     [
-        ("pipeline.yml", "outside", False, "outside pipeline directory"),
-        ("pipeline.yaml", "outside", False, "outside pipeline directory"),
-        ("pipeline.yml", "loop", False, "failed to resolve path"),
-        ("pipeline.yml", "inside", True, None),
+        ("pipeline.yml", "outside", False, False, "outside pipeline directory"),
+        ("pipeline.yaml", "outside", False, False, "outside pipeline directory"),
+        ("pipeline.yml", "loop", False, False, "failed to resolve path"),
+        ("pipeline.yml", "broken_inside", False, False, None),
+        ("pipeline.yml", "empty", False, True, None),
+        ("pipeline.yml", "inside", True, True, None),
+        ("pipeline.yaml", "inside", True, True, None),
     ],
 )
 def test_load_pipeline_settings_bounds_symlinks(
@@ -1211,11 +1224,13 @@ def test_load_pipeline_settings_bounds_symlinks(
     caplog: pytest.LogCaptureFixture,
     filename: str,
     mode: str,
-    expect_loaded: bool,
+    expect_settings: bool,
+    expect_headerless: bool,
     expect_warning_substr: str | None,
 ) -> None:
     pipeline_dir = tmp_path / "pipeline"
     _write_file(pipeline_dir / "assets" / "m.sql", "/* @bruin\nname: m\n@bruin */\nSELECT 1 AS id\n")
+    _write_file(pipeline_dir / "assets" / "headerless.sql", "SELECT 2 AS h\n")
     cfg_yaml = "default_connections:\n  google_cloud_platform: prod\n"
     if mode == "outside":
         target = _write_file(tmp_path / "outside.yml", cfg_yaml)
@@ -1225,6 +1240,10 @@ def test_load_pipeline_settings_bounds_symlinks(
         p_yaml = pipeline_dir / "pipeline.yaml"
         p_yml.symlink_to(p_yaml)
         p_yaml.symlink_to(p_yml)
+    elif mode == "broken_inside":
+        (pipeline_dir / filename).symlink_to(pipeline_dir / "config" / "missing.yml")
+    elif mode == "empty":
+        _write_file(pipeline_dir / filename, "")
     else:
         target = _write_file(pipeline_dir / "config" / "real.yml", cfg_yaml)
         (pipeline_dir / filename).symlink_to(target)
@@ -1233,9 +1252,10 @@ def test_load_pipeline_settings_bounds_symlinks(
         settings = _load_pipeline_settings(pipeline_dir)
         models = _load_pipeline_from_sources(pipeline_dir)
 
-    expected_settings = {"default_connections": {"google_cloud_platform": "prod"}} if expect_loaded else {}
+    expected_settings = {"default_connections": {"google_cloud_platform": "prod"}} if expect_settings else {}
     assert settings == expected_settings
-    assert models["m"].dialect == ("bigquery" if expect_loaded else "duckdb")
+    assert set(models) == ({"m", "headerless"} if expect_headerless else {"m"})
+    assert models["m"].dialect == ("bigquery" if expect_settings else "duckdb")
     if expect_warning_substr is None:
         assert not caplog.records
     else:
