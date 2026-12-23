@@ -275,12 +275,12 @@ def _resolve_bounded_path(
     return resolved
 
 
-def _load_pipeline_settings(
+def _load_pipeline_config(
     pipeline_dir: Path,
     *,
     resolved_pipeline_dir: Path | None = None,
-) -> dict[str, Any]:
-    """Load pipeline.yml or pipeline.yaml from a pipeline directory."""
+) -> tuple[dict[str, Any], bool]:
+    """Load pipeline.yml or pipeline.yaml and report whether a valid bounded config exists."""
     resolved_dir = (
         resolved_pipeline_dir
         if resolved_pipeline_dir is not None
@@ -288,17 +288,31 @@ def _load_pipeline_settings(
     )
     for name in ("pipeline.yml", "pipeline.yaml"):
         p = pipeline_dir / name
-        if p.is_file() or p.is_symlink():
+        is_file = p.is_file()
+        if is_file or p.is_symlink():
             resolved_p = _resolve_bounded_path(
                 p,
                 resolved_dir,
                 kind="Bruin pipeline config",
                 display_root=pipeline_dir,
             )
-            if resolved_p is None:
-                return {}
-            return _load_yaml_file(resolved_p)
-    return {}
+            if resolved_p is None or not is_file:
+                return {}, False
+            return _load_yaml_file(resolved_p), True
+    return {}, False
+
+
+def _load_pipeline_settings(
+    pipeline_dir: Path,
+    *,
+    resolved_pipeline_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Load pipeline.yml or pipeline.yaml from a pipeline directory."""
+    settings, _ = _load_pipeline_config(
+        pipeline_dir,
+        resolved_pipeline_dir=resolved_pipeline_dir,
+    )
+    return settings
 
 
 def _resolve_dialect(
@@ -726,7 +740,7 @@ def _load_pipeline_from_sources(
 ) -> dict[str, ModelRepresentation]:
     """Parse a Bruin pipeline directly from pipeline.yml and assets/ without CLI."""
     resolved_pipeline_dir = pipeline_dir.resolve()
-    pipeline_settings = _load_pipeline_settings(
+    pipeline_settings, has_pipeline_config = _load_pipeline_config(
         pipeline_dir,
         resolved_pipeline_dir=resolved_pipeline_dir,
     )
@@ -756,9 +770,7 @@ def _load_pipeline_from_sources(
             match = BRUIN_SQL_HEADER_RE.search(content)
             if match:
                 asset_meta = _parse_yaml_mapping(match.group(1))
-            elif not (pipeline_dir / "pipeline.yml").is_file() and not (
-                pipeline_dir / "pipeline.yaml"
-            ).is_file():
+            elif not has_pipeline_config:
                 continue
             sql_body = strip_bruin_header(content)
         elif lower_name.endswith((".py", ".r")):
