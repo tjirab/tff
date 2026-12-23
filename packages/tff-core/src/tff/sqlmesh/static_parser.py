@@ -280,6 +280,24 @@ def _parse_columns_prop(raw: str) -> dict[str, str]:
     return cols
 
 
+def _parse_column_descriptions_prop(raw: str) -> dict[str, str]:
+    """Parse ``column_descriptions (id = 'Primary key', ...)`` into ``{col_name: desc}``."""
+    cleaned = raw.strip()
+    if cleaned.startswith(("(", "[")) and cleaned.endswith((")", "]")):
+        cleaned = cleaned[1:-1].strip()
+    descriptions: dict[str, str] = {}
+    for item in _split_top_level_commas(cleaned):
+        match = re.match(
+            r"^\s*(?:[`\"']([^`\"']+)[`\"']|([A-Za-z_][A-Za-z0-9_]*))\s*(?:=|:|\s)\s*(.+?)\s*$",
+            item,
+            flags=re.DOTALL,
+        )
+        if match:
+            col_name = (match.group(1) or match.group(2)).strip().lower()
+            descriptions[col_name] = _strip_quotes(match.group(3))
+    return descriptions
+
+
 def extract_model_block(sql_text: str) -> tuple[dict[str, str], str]:
     """Extract raw ``MODEL (...)`` property map and remaining SQL query text."""
     match = re.search(r"\bMODEL\s*\(", sql_text, flags=re.IGNORECASE)
@@ -395,9 +413,20 @@ def _parse_single_model_file(
         depends_on.update(_parse_identifier_list(props["depends_on"]))
 
     explicit_cols = _parse_columns_prop(props["columns"]) if "columns" in props else {}
+    col_descriptions = (
+        _parse_column_descriptions_prop(props["column_descriptions"])
+        if "column_descriptions" in props
+        else {}
+    )
     merged_cols = {**inferred_cols, **explicit_cols}
+    for col_name in col_descriptions:
+        merged_cols.setdefault(col_name, "unknown")
     columns = {
-        col_name: ColumnRepresentation(name=col_name, data_type=dtype)
+        col_name: ColumnRepresentation(
+            name=col_name,
+            data_type=dtype,
+            description=col_descriptions.get(col_name),
+        )
         for col_name, dtype in merged_cols.items()
     }
 

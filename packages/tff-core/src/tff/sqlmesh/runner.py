@@ -288,8 +288,10 @@ def get_executed_checks(
             if config.rules.metadata.enabled:
                 if config.rules.metadata.is_field_enabled("owner"):
                     executed.append("nomissingowner")
-                if config.rules.metadata.is_field_enabled("description"):
+                if config.rules.metadata.is_field_enabled("model_description"):
                     executed.append("nomissingdescription")
+                if config.rules.metadata.is_field_enabled("column_description"):
+                    executed.append("nomissingcolumndescription")
                 if config.rules.metadata.is_field_enabled("grain"):
                     executed.append("nomissinggrain")
                 if config.rules.metadata.is_field_enabled("not_null"):

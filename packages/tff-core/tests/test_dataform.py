@@ -406,6 +406,7 @@ def test_load_dataform_models_direct_sqlx(tmp_path: Path):
     assert "id" in user_model.columns
     assert user_model.columns["id"].description == "ID"
     assert user_model.columns["id"].data_type == "int64"
+    assert user_model.columns["email"].description == "User email"
 
 
 def test_cli_compile_fallback(tmp_path: Path):

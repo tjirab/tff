@@ -515,6 +515,8 @@ def _load_models_from_sources(
                 col_desc = col_info.get("description")
                 col_tags = col_info.get("tags") or []
                 col_meta = col_info.get("meta") or {}
+            elif isinstance(col_info, str):
+                col_desc = col_info
             col_type_norm = str(col_type).lower()
             columns_to_types[col_name_norm] = col_type_norm
             columns[col_name_norm] = ColumnRepresentation(

@@ -6,6 +6,7 @@ from tff.core.rules.column_types import ColumnTypes
 from tff.core.rules.filename_equals_modelname import FilenameEqualsModelname
 from tff.core.rules.mart_naming import MartModelNamingConvention
 from tff.core.rules.metadata import (
+    NoMissingColumnDescription,
     NoMissingColumnMetadata,
     NoMissingDescription,
     NoMissingGrain,
@@ -32,6 +33,7 @@ ALL_RULES = [
     ColumnTypes,
     NoMissingOwner,
     NoMissingDescription,
+    NoMissingColumnDescription,
     NoMissingGrain,
     NoMissingNotNull,
     NoMissingUniqueValues,
@@ -55,6 +57,7 @@ __all__ = [
     "ColumnTypes",
     "NoMissingOwner",
     "NoMissingDescription",
+    "NoMissingColumnDescription",
     "NoMissingGrain",
     "NoMissingNotNull",
     "NoMissingUniqueValues",

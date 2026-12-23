@@ -403,18 +403,40 @@ def get_builtin_checks() -> tuple[CheckDefinition, ...]:
             label="Missing description",
             category="Quality & Metadata (Non-Connascence)",
             scope="model",
-            aliases=("nomissingdescription",),
+            aliases=("nomissingdescription", "no_missing_model_description", "nomissingmodeldescription"),
             finding_check_id="nomissingdescription",
             rule_module="tff.core.rules.metadata",
             rule_class_name="NoMissingDescription",
             is_enabled_fn=lambda cfg, p: bool(
-                cfg.rules.metadata.enabled and cfg.rules.metadata.is_field_enabled("description")
+                cfg.rules.metadata.enabled
+                and cfg.rules.metadata.is_field_enabled("model_description")
             ),
             docs_url=f"{docs_base}metadata-metadata",
             description="Validates that every model has a non-empty description documented in its metadata.",
             why_it_matters="Undocumented models create knowledge silos, slow down team onboarding, and make data discovery difficult.",
             how_to_fix="Add a clear description explaining the model's purpose and business context.",
-            configuration_example="rules:\n  metadata:\n    enabled: true\n    description: true",
+            configuration_example="rules:\n  metadata:\n    enabled: true\n    model_description: true",
+            providers=("dbt", "sqlmesh", "dataform", "bruin"),
+            is_fixable=False,
+        ),
+        CheckDefinition(
+            id="no_missing_column_description",
+            label="Missing column description",
+            category="Quality & Metadata (Non-Connascence)",
+            scope="model",
+            aliases=("nomissingcolumndescription", "columndescription"),
+            finding_check_id="nomissingcolumndescription",
+            rule_module="tff.core.rules.metadata",
+            rule_class_name="NoMissingColumnDescription",
+            is_enabled_fn=lambda cfg, p: bool(
+                cfg.rules.metadata.enabled
+                and cfg.rules.metadata.is_field_enabled("column_description")
+            ),
+            docs_url=f"{docs_base}metadata-metadata",
+            description="Validates that every column on a model has a non-empty description documented in its metadata.",
+            why_it_matters="Undocumented columns force downstream consumers to guess field semantics, units, and business logic, increasing the risk of misinterpretation and incorrect metrics.",
+            how_to_fix="Add a clear, non-empty description for each column in your model schema or configuration.",
+            configuration_example="rules:\n  metadata:\n    enabled: true\n    column_description: true",
             providers=("dbt", "sqlmesh", "dataform", "bruin"),
             is_fixable=False,
         ),

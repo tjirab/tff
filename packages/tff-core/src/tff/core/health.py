@@ -328,6 +328,7 @@ SHORT_CHECK_LABELS: dict[str, str] = {
     "ban_select_star": "star",
     "nomissingowner": "owner",
     "nomissingdescription": "desc",
+    "nomissingcolumndescription": "col_desc",
     "nomissinggrain": "grain",
     "nomissingtablemetadata": "table_meta",
     "nomissingcolumnmetadata": "col_meta",
@@ -361,7 +362,7 @@ def _get_action_phrase(check: str, count: int) -> str:
         return f"Fix {count} layer integrity violation{'s' if count != 1 else ''}"
     if check in ("banselectstar", "ban_select_star"):
         return f"Replace {count} wildcard SELECT * {'query' if count == 1 else 'queries'}"
-    if check in ("nomissingowner", "nomissingdescription", "nomissinggrain", "nomissingtablemetadata", "nomissingcolumnmetadata"):
+    if check in ("nomissingowner", "nomissingdescription", "nomissingcolumndescription", "nomissinggrain", "nomissingtablemetadata", "nomissingcolumnmetadata"):
         return f"Add missing contract metadata to {count} model{'s' if count != 1 else ''}"
     if check == "join_type_parity":
         return f"Align data types across {count} JOIN condition{'s' if count != 1 else ''}"

@@ -1323,6 +1323,29 @@ def test_metadata_rule_config_edge_cases() -> None:
 
 
 @pytest.mark.parametrize(
+    ("payload", "expected_model_desc", "expected_col_desc"),
+    [
+        ({}, True, False),
+        ({"description": False}, False, False),
+        ({"model_description": False, "description": True}, False, False),
+        ({"column_description": {"enabled": True, "severity": "warning"}}, True, {"enabled": True, "severity": "warning"}),
+    ],
+)
+def test_metadata_rule_config_description_aliases(payload, expected_model_desc, expected_col_desc) -> None:
+    cfg = MetadataRuleConfig.model_validate(payload)
+    assert cfg.model_description == expected_model_desc
+    assert cfg.description == expected_model_desc
+    assert "description" not in cfg.table
+    if isinstance(expected_col_desc, dict):
+        assert cfg.column_description.enabled is expected_col_desc["enabled"]
+        assert cfg.column_description.severity == expected_col_desc["severity"]
+    else:
+        assert cfg.column_description is expected_col_desc
+    cfg.description = False
+    assert cfg.model_description is False
+
+
+@pytest.mark.parametrize(
     ("preset", "expected_order", "expected_skip", "expected_mart"),
     [
         ("default", ["staging", "intermediate", "core", "marts"], ["sources"], "marts"),

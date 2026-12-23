@@ -49,10 +49,11 @@ The `tff` dbt linter reads `target/manifest.json` relative to your project root.
 
 ### 2. Metadata Mapping
 
-tff maps dbt model metadata to generic rules from either the node-level `meta` or model-level `config.meta` configurations. This enables metadata rules (`nomissingowner`, `nomissingdescription`, and `nomissinggrain`) to work on dbt projects:
+tff maps dbt model metadata to generic rules from either the node-level `meta` or model-level `config.meta` configurations. This enables metadata rules (`nomissingowner`, `nomissingdescription`, `nomissingcolumndescription`, and `nomissinggrain`) to work on dbt projects:
 
 * **`owner`**: Mapped from `meta.owner` or `config.meta.owner`.
 * **`description`**: Mapped from the standard dbt `description` field.
+* **`column_description`**: Mapped from each column's `columns.<name>.description` field.
 * **`grain`**: Mapped from `meta.grain`, `meta.grains`, `config.meta.grain`, or `config.meta.grains`.
 
 ### 3. Schema Test to Audit Mapping

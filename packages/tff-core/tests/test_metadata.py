@@ -3,6 +3,7 @@ import pytest
 from conftest import _make_column, _make_model
 from tff.core.config import FitnessFunctionsConfig
 from tff.core.rules.metadata import (
+    NoMissingColumnDescription,
     NoMissingColumnMetadata,
     NoMissingDescription,
     NoMissingGrain,
@@ -176,10 +177,46 @@ def test_no_missing_grain_rule():
     assert rule.check_model(model) is None
 
 
+@pytest.mark.parametrize(
+    ("enabled", "meta_enabled", "columns", "expected_missing"),
+    [
+        (False, True, {"id": _make_column(name="id")}, None),
+        (True, False, {"id": _make_column(name="id")}, None),
+        (True, True, {}, None),
+        (True, True, {"id": _make_column(name="id", description="PK")}, None),
+        (
+            True,
+            True,
+            {
+                "id": _make_column(name="id", description="PK"),
+                "a": _make_column(name="a", description=None),
+                "b": _make_column(name="b", description=""),
+                "c": _make_column(name="c", description="   "),
+            },
+            ["a", "b", "c"],
+        ),
+    ],
+)
+def test_no_missing_column_description_rule(enabled, meta_enabled, columns, expected_missing):
+    config = FitnessFunctionsConfig()
+    config.rules.metadata.enabled = meta_enabled
+    config.rules.metadata.column_description = enabled
+    rule = NoMissingColumnDescription(config=config)
+    model = _make_model(name="orders", path="models/marts/orders.sql", columns=columns)
+    result = rule.check_model(model)
+    if expected_missing is None:
+        assert result is None
+    else:
+        assert result is not None
+        assert isinstance(result.violation_msg, list)
+        assert [f"Column '{c}' in model 'orders' is missing a description." for c in expected_missing] == result.violation_msg
+
+
 def test_rules_skip_symbolic_and_external_models():
     config = FitnessFunctionsConfig()
     config.rules.metadata.owner = True
-    config.rules.metadata.description = True
+    config.rules.metadata.model_description = True
+    config.rules.metadata.column_description = True
     config.rules.metadata.grain = True
     config.rules.metadata.not_null = True
     config.rules.metadata.unique_values = True
@@ -189,6 +226,7 @@ def test_rules_skip_symbolic_and_external_models():
     rules = [
         NoMissingOwner(config=config),
         NoMissingDescription(config=config),
+        NoMissingColumnDescription(config=config),
         NoMissingGrain(config=config),
         NoMissingNotNull(config=config),
         NoMissingUniqueValues(config=config),
@@ -412,11 +450,13 @@ def test_metadata_rules_respect_skip_layers() -> None:
     config = FitnessFunctionsConfig()
     config.rules.metadata.enabled = True
     config.rules.metadata.skip_layers = ["marts"]
+    config.rules.metadata.column_description = True
     config.rules.metadata.table = {"priority": True}
     config.rules.metadata.column = {"tag": ["pii"]}
 
     table_rule = NoMissingTableMetadata(config=config)
     col_rule = NoMissingColumnMetadata(config=config)
+    col_desc_rule = NoMissingColumnDescription(config=config)
 
     model = _make_model(
         name="customers",
@@ -425,6 +465,7 @@ def test_metadata_rules_respect_skip_layers() -> None:
     )
     assert table_rule.check_model(model) is None
     assert col_rule.check_model(model) is None
+    assert col_desc_rule.check_model(model) is None
 
 
 def test_sqlmesh_runner_resolves_custom_metadata_checks() -> None:
@@ -438,4 +479,42 @@ def test_sqlmesh_runner_resolves_custom_metadata_checks() -> None:
     executed = get_executed_checks(config)
     assert "nomissingtablemetadata" in executed
     assert "nomissingcolumnmetadata" in executed
+    assert "nomissingcolumndescription" not in executed
+
+    config.rules.metadata.column_description = True
+    assert "nomissingcolumndescription" in get_executed_checks(config)
+
+
+def test_metadata_column_description_issue_562_config_and_dbt_flow() -> None:
+    cfg = FitnessFunctionsConfig.model_validate(
+        {
+            "rules": {
+                "metadata": {
+                    "enabled": True,
+                    "severity": "warning",
+                    "owner": True,
+                    "model_description": {"enabled": True, "severity": "warning"},
+                    "column_description": {"enabled": True, "severity": "warning"},
+                    "grain": True,
+                    "not_null": True,
+                    "unique_values": True,
+                }
+            }
+        }
+    )
+    rule = NoMissingColumnDescription(config=cfg)
+    bad = _make_model(
+        name="dim_users",
+        path="models/marts/dim_users.sql",
+        provider="dbt",
+        columns={"user_id": _make_column(name="user_id")},
+    )
+    good = _make_model(
+        name="dim_ok",
+        path="models/marts/dim_ok.sql",
+        provider="dbt",
+        columns={"user_id": _make_column(name="user_id", description="PK")},
+    )
+    assert rule.check_model(bad) is not None
+    assert rule.check_model(good) is None
 

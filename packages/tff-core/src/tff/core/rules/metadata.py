@@ -1,4 +1,4 @@
-"""Metadata fitness rules — owner, description, grain, table metadata, and column metadata."""
+"""Metadata fitness rules — owner, model/column descriptions, grain, table metadata, and column metadata."""
 
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ class NoMissingDescription(Rule):
 
     def check_model(self, model: ModelRepresentation) -> RuleViolation | None:
         rule_config = self.config.rules.metadata
-        if not rule_config.is_field_enabled("description"):
+        if not rule_config.is_field_enabled("model_description"):
             return None
 
         if model.is_external or model.is_symbolic:
@@ -53,6 +53,35 @@ class NoMissingDescription(Rule):
             if not model.description
             else None
         )
+
+
+class NoMissingColumnDescription(Rule):
+    """All model columns should have non-empty descriptions."""
+    name = "nomissingcolumndescription"
+
+    def check_model(self, model: ModelRepresentation) -> RuleViolation | None:
+        rule_config = self.config.rules.metadata
+        if not rule_config.is_field_enabled("column_description"):
+            return None
+
+        if model.is_external or model.is_symbolic:
+            return None
+
+        layer = get_layer_from_path(model.path, layer_order=self.config.layers.order)
+        if not rule_config.should_run(layer):
+            return None
+
+        if not model.columns:
+            return None
+
+        violations = [
+            f"Column '{col.name}' in model '{model.name}' is missing a description."
+            for col in model.columns.values()
+            if not (col.description and col.description.strip())
+        ]
+        if violations:
+            return self.violation(violations)
+        return None
 
 
 class NoMissingGrain(Rule):

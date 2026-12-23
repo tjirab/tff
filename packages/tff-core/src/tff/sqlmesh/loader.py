@@ -28,6 +28,7 @@ from tff.sqlmesh.static_parser import (
 
 def map_sqlmesh_model(model: SqlMeshModel) -> ModelRepresentation:
     column_descriptions = getattr(model, "column_descriptions", {}) or {}
+    col_desc_lower = {str(k).lower(): v for k, v in column_descriptions.items()}
     columns_to_types = {
         name: str(dtype)
         for name, dtype in (model.columns_to_types or {}).items()
@@ -36,7 +37,7 @@ def map_sqlmesh_model(model: SqlMeshModel) -> ModelRepresentation:
         name.lower(): ColumnRepresentation(
             name=name,
             data_type=str(dtype).lower(),
-            description=column_descriptions.get(name),
+            description=column_descriptions.get(name) or col_desc_lower.get(name.lower()),
             tags=[],
             meta={},
         )
