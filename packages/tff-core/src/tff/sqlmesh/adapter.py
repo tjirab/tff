@@ -43,9 +43,12 @@ class SQLMeshAdapter(PipelineAdapter):
         roots = normalize_project_roots(project_root)
         with safe_mode_env(is_safe_mode()):
             if is_sqlmesh_installed():
-                from sqlmesh.core.context import Context
-                from tff.sqlmesh.loader import FitnessLoader
-                from tff.sqlmesh.runner import map_sqlmesh_context_models
+                try:
+                    from sqlmesh.core.context import Context
+                    from tff.sqlmesh.loader import FitnessLoader
+                    from tff.sqlmesh.runner import map_sqlmesh_context_models
+                except ImportError:
+                    return load_sqlmesh_models_static(roots, dialect=dialect)
 
                 assert_sqlmesh_safe_mode(roots)
                 context = Context(

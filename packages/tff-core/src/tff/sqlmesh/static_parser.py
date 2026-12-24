@@ -6,6 +6,7 @@ import importlib.util
 import logging
 import re
 import sys
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -15,8 +16,9 @@ import yaml
 
 from tff.core.ast_cache import parse_sql_with_cache
 from tff.core.config import is_safe_mode
-from tff.core.exceptions import TffConfigError, TffDependencyError
-from tff.core.model import ColumnRepresentation, ModelRepresentation
+from tff.core.exceptions import TffConfigError, TffDependencyError, TffError
+from tff.core.model import ColumnRepresentation, ModelRepresentation, read_file_safe
+from tff.core.parallel import get_max_workers, get_process_pool_threshold
 from tff.core.utils.jinja import clean_jinja_for_parsing
 
 logger = logging.getLogger(__name__)
@@ -384,7 +386,14 @@ def _parse_single_model_file(
     default_dialect: str,
 ) -> ModelRepresentation | None:
     """Parse one SQLMesh ``.sql`` model file statically into ``ModelRepresentation``."""
-    raw_text = sql_file.read_text(encoding="utf-8")
+    raw_text = (
+        read_file_safe(
+            sql_file,
+            raise_on_error=True,
+            expected_type="SQL file",
+        )
+        or ""
+    )
     props, sql_body = extract_model_block(raw_text)
     if not props and not sql_body:
         return None
@@ -463,15 +472,66 @@ def _normalize_dependency_references(models: dict[str, ModelRepresentation]) -> 
         model.depends_on = resolved
 
 
+def _parse_single_model_file_task(
+    task: tuple[Path, str],
+) -> ModelRepresentation | None:
+    """Top-level worker entry point for parallel static SQLMesh model parsing."""
+    sql_file, default_dialect = task
+    return _parse_single_model_file(sql_file, default_dialect=default_dialect)
+
+
+def _parse_model_tasks(
+    tasks: Sequence[tuple[Path, str]],
+    *,
+    max_workers: int | None = None,
+    pool_threshold: int | None = None,
+) -> list[ModelRepresentation]:
+    """Parse collected ``(sql_file, dialect)`` tasks sequentially or via a process pool."""
+    if not tasks:
+        return []
+
+    workers = get_max_workers(override=max_workers)
+    threshold = get_process_pool_threshold(pool_threshold)
+
+    if workers <= 1 or len(tasks) < threshold:
+        parsed = [_parse_single_model_file_task(task) for task in tasks]
+    else:
+        try:
+            pool_size = min(workers, len(tasks))
+            chunksize = max(1, len(tasks) // (pool_size * 4))
+            with ProcessPoolExecutor(max_workers=pool_size) as executor:
+                parsed = list(
+                    executor.map(
+                        _parse_single_model_file_task,
+                        tasks,
+                        chunksize=chunksize,
+                    )
+                )
+        except TffError:
+            raise
+        except Exception as exc:
+            logger.debug(
+                "ProcessPoolExecutor encountered an issue in static SQLMesh parser (%s), "
+                "falling back to sequential parsing",
+                exc,
+            )
+            parsed = [_parse_single_model_file_task(task) for task in tasks]
+
+    return [rep for rep in parsed if rep is not None]
+
+
 def load_sqlmesh_models_static(
     project_root: Path | Sequence[Path],
     dialect: str | None = None,
+    *,
+    max_workers: int | None = None,
+    pool_threshold: int | None = None,
 ) -> dict[str, ModelRepresentation]:
     """Load declarative SQLMesh models via static YAML + SQLGlot parsing."""
     roots = [project_root] if isinstance(project_root, Path) else list(project_root)
     assert_static_sqlmesh_supported(roots)
 
-    models: dict[str, ModelRepresentation] = {}
+    tasks: list[tuple[Path, str]] = []
     for root in roots:
         yaml_cfg = _load_sqlmesh_yaml_config(root)
         defaults = yaml_cfg.get("model_defaults")
@@ -483,9 +543,15 @@ def load_sqlmesh_models_static(
             continue
 
         for sql_file in sorted(models_dir.rglob("*.sql")):
-            rep = _parse_single_model_file(sql_file, default_dialect=resolved_dialect)
-            if rep is not None:
-                models[rep.name] = rep
+            tasks.append((sql_file, resolved_dialect))
 
+    models = {
+        rep.name: rep
+        for rep in _parse_model_tasks(
+            tasks,
+            max_workers=max_workers,
+            pool_threshold=pool_threshold,
+        )
+    }
     _normalize_dependency_references(models)
     return models
