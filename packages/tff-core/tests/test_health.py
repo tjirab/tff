@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 import pytest
 from rich.console import Console
 
@@ -1078,6 +1079,18 @@ def test_health_score_calibration_fixed_graph_snapshots(
                 "assets/analytics": {"label": "analytics", "score": 50.0, "models_checked": 2, "issues": 1, "errors": 1},
             },
         ),
+        (
+            ["assets/sources/players.asset.yml", "assets/sources/events.asset.yaml", "assets/sources/schema.yml", "assets/marts/marketing/orders.ASSET.YAML", "models/sources/ignored.asset.yml"],
+            False,
+            [("banselectstar", "error", "err", "players", "assets/sources/players.asset.yml")],
+            {"assets/sources": {"label": "sources", "score": 50.0, "models_checked": 2, "issues": 1, "errors": 1}, "assets/marts/marketing": {"label": "marts/marketing", "score": 100.0, "models_checked": 1, "issues": 0, "errors": 0}},
+        ),
+        (
+            ["models/staging/stg_orders.sql", "models/.venv/lib/ignored.sql", "models/node_modules/pkg/ignored.sql", "models/__pycache__/ignored.py", "models/.hidden/nested/secret.sql", "assets/sources/raw.asset.yml", "assets/.bruin/cache/ignored.asset.yml", "assets/.git/hooks/ignored.py", "assets/.custom/deep/ignored.sql"],
+            False,
+            [],
+            {"models/staging": {"label": "staging", "score": 100.0, "models_checked": 1, "issues": 0, "errors": 0}, "assets/sources": {"label": "sources", "score": 100.0, "models_checked": 1, "issues": 0, "errors": 0}},
+        ),
     ],
 )
 def test_calculate_domain_health_parametrized(
@@ -1128,5 +1141,30 @@ def test_calculate_domain_health_parametrized(
     json_payload = get_health_json_data(scores, models_checked=max(len(disk_files), 1))
     assert "by_domain" in json_payload
     assert set(json_payload["by_domain"].keys()) == set(expected_domains.keys())
+
+
+def test_calculate_domain_health_prunes_skip_and_dot_dirs(tmp_path: Path) -> None:
+    """Verify os.walk prunes SKIP_DIRS and dot-directories and skips broken symlinks."""
+    for rel in ("assets/sources/raw.asset.yml", "assets/.venv/ignored.sql", "assets/node_modules/ignored.sql", "assets/.bruin/ignored.asset.yml", "assets/.hidden/ignored.sql"):
+        p = tmp_path / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("name: x\n", encoding="utf-8")
+    (tmp_path / "assets/sources/broken.asset.yml").symlink_to(tmp_path / "missing.yml")
+
+    visited_roots: list[str] = []
+    real_walk = os.walk
+
+    def tracking_walk(*args: Any, **kwargs: Any):
+        for root, dirs, files in real_walk(*args, **kwargs):
+            visited_roots.append(root)
+            yield root, dirs, files
+
+    with patch("tff.core.health.os.walk", side_effect=tracking_walk):
+        scores = calculate_health_scores([], models_checked=1, config=_make_config(enabled_rules=["ban_select_star"]), provider="bruin", project_root=tmp_path)
+
+    assert list(scores["by_domain"].keys()) == ["assets/sources"]
+    assert scores["by_domain"]["assets/sources"]["models_checked"] == 1
+    pruned = {".venv", "node_modules", ".bruin", ".hidden"}
+    assert all(not (pruned & set(Path(r).parts)) for r in visited_roots)
 
 
