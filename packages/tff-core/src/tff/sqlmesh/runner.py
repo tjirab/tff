@@ -344,9 +344,8 @@ def _run_static_model_rules(
             )
         return rule_findings
 
-    for chk in checks:
-        c_def = registry.get(chk)
-        if c_def is not None and c_def.scope == "model":
+    for c_def in registry.resolve_checks(checks, config, provider="sqlmesh"):
+        if c_def.scope == "model":
             rule_findings.extend(
                 c_def.run(
                     mapped_models,

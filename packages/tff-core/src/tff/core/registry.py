@@ -248,11 +248,17 @@ class CheckDefinition:
             rule_cls = self.get_rule_cls()
             if rule_cls is not None:
                 severity = self.get_severity(config)
-                target_models = (
-                    {k: v for k, v in models.items() if k in scoped_models}
-                    if scoped_models is not None
-                    else models
-                )
+                if scoped_models is not None:
+                    from tff.core.report import normalize_model_name
+
+                    norm_scoped = {normalize_model_name(m) for m in scoped_models}
+                    target_models = {
+                        k: v
+                        for k, v in models.items()
+                        if k in scoped_models or normalize_model_name(k) in norm_scoped
+                    }
+                else:
+                    target_models = models
                 if not target_models:
                     return []
                 return run_model_rule(
