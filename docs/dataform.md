@@ -64,7 +64,7 @@ tff extracts model metadata from `.sqlx` config blocks and compilation descripto
 
 * **`owner`**: Extracted from `bigquery.labels.owner`, `meta.owner`, or top-level `owner`.
 * **`description`**: Extracted from `description` or `actionDescriptor.description`.
-* **`columns`**: Extracted from `columns` dictionaries or `actionDescriptor.columns` path types.
+* **`columns`**: Extracted from `columns` dictionaries (both string shorthand descriptions and object definitions with type, description, tags, and meta) or `actionDescriptor.columns`.
 * **`tags`**: Extracted from `tags` lists.
 
 ### 4. Audits & Assertion Mapping

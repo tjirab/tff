@@ -64,7 +64,9 @@ def is_rule_enabled_in_config(config: FitnessFunctionsConfig, *names: str) -> bo
 
 METADATA_SUBRULE_FIELDS: dict[str, str] = {
     "nomissingowner": "owner",
-    "nomissingdescription": "description",
+    "nomissingdescription": "model_description",
+    "nomissingmodeldescription": "model_description",
+    "nomissingcolumndescription": "column_description",
     "nomissinggrain": "grain",
     "nomissingnotnull": "not_null",
     "nomissinguniquevalues": "unique_values",

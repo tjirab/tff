@@ -80,7 +80,8 @@ When using SQLMesh's native linter (`sqlmesh lint`), rules are enabled under `li
 | `column_names` | `columnnames` | `ColumnNames` |
 | `column_types` | `columntypes` | `ColumnTypes` |
 | `metadata.owner` | `nomissingowner` | `NoMissingOwner` |
-| `metadata.description` | `nomissingdescription` | `NoMissingDescription` |
+| `metadata.model_description` (alias: `metadata.description`) | `nomissingdescription` | `NoMissingDescription` |
+| `metadata.column_description` | `nomissingcolumndescription` | `NoMissingColumnDescription` |
 | `metadata.grain` | `nomissinggrain` | `NoMissingGrain` |
 | `metadata.table` | `nomissingtablemetadata` | `NoMissingTableMetadata` |
 | `metadata.column` | `nomissingcolumnmetadata` | `NoMissingColumnMetadata` |

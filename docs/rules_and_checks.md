@@ -741,7 +741,8 @@ For SQLMesh projects, these rules run dynamically inside SQLMesh (e.g., `sqlmesh
 * **What it checks**:
     * Enforces model metadata documentation and testing:
         * **`owner`**: Validates that the model config has a specified owner.
-        * **`description`**: Validates that the model description is defined and non-empty.
+        * **`model_description`** (alias: **`description`**): Validates that the model description is defined and non-empty. The legacy `description` key is retained for backwards compatibility.
+        * **`column_description`**: Validates that every column on the model has a non-empty description (defaults to `false`).
         * **`grain`**: Validates that grains (primary key/grain definition) are specified.
         * **`not_null`**: Validates that the model has a `not_null` audit (SQLMesh) or test (dbt).
         * **`unique_values`**: Validates that the model has a `unique_values` audit (SQLMesh) or `unique` test (dbt).
@@ -755,7 +756,10 @@ For SQLMesh projects, these rules run dynamically inside SQLMesh (e.g., `sqlmesh
       enabled: true
       severity: warning                        # Optional group default ('error' or 'warning')
       owner: true                              # Boolean or { enabled: true, severity: error }
-      description:
+      model_description:                       # Legacy alias: 'description'
+        enabled: true
+        severity: warning
+      column_description:
         enabled: true
         severity: warning
       grain: true
@@ -779,6 +783,7 @@ For SQLMesh projects, these rules run dynamically inside SQLMesh (e.g., `sqlmesh
     * **Rule Finding IDs**: Runs as separate checks:
         * `nomissingowner`
         * `nomissingdescription`
+        * `nomissingcolumndescription` (alias: `columndescription`)
         * `nomissinggrain`
         * `nomissingnotnull`
         * `nomissinguniquevalues`

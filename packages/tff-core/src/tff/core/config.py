@@ -292,7 +292,8 @@ rules:
   metadata:
     enabled: true
     owner: true
-    description: true
+    model_description: true
+    column_description: false
     grain: true
     not_null: true
     unique_values: true
@@ -832,12 +833,21 @@ def _normalize_metadata_attributes(raw: Any) -> dict[str, MetadataAttributeRequi
 class MetadataRuleConfig(LayerFilterConfig):
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
     owner: bool | CheckEnabled = True
-    description: bool | CheckEnabled = True
+    model_description: bool | CheckEnabled = True
+    column_description: bool | CheckEnabled = False
     grain: bool | CheckEnabled = True
     not_null: bool | CheckEnabled = True
     unique_values: bool | CheckEnabled = True
     table: dict[str, MetadataAttributeRequirement] = Field(default_factory=dict)
     column: dict[str, MetadataAttributeRequirement] = Field(default_factory=dict)
+
+    @property
+    def description(self) -> bool | CheckEnabled:
+        return self.model_description
+
+    @description.setter
+    def description(self, value: bool | CheckEnabled) -> None:
+        self.model_description = value
 
     def is_field_enabled(self, field: str) -> bool:
         val = getattr(self, field)
@@ -873,13 +883,19 @@ class MetadataRuleConfig(LayerFilterConfig):
             elif isinstance(d["column"], dict) and isinstance(cols_val, dict):
                 d["column"] = {**cols_val, **d["column"]}
 
+        if "description" in d:
+            desc_val = d.pop("description")
+            if "model_description" not in d:
+                d["model_description"] = desc_val
+
         known_keys = {
             "enabled",
             "severity",
             "skip_layers",
             "only_layers",
             "owner",
-            "description",
+            "model_description",
+            "column_description",
             "grain",
             "not_null",
             "unique_values",

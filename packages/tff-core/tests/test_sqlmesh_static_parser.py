@@ -17,6 +17,7 @@ from tff.sqlmesh.static_parser import (
     _find_closing_paren,
     _load_sqlmesh_yaml_config,
     _parse_audits,
+    _parse_column_descriptions_prop,
     _parse_columns_prop,
     _parse_identifier_list,
     _parse_single_model_file,
@@ -168,6 +169,11 @@ def test_static_parser_micro_helpers() -> None:
         ("unique_values", {}),
     ]
     assert _parse_columns_prop("(id INT, score DOUBLE)") == {"id": "int", "score": "double"}
+    assert _parse_column_descriptions_prop("(id = 'PK', \"email\": 'Addr', `note` 'Text')") == {
+        "id": "PK",
+        "email": "Addr",
+        "note": "Text",
+    }
     assert _extract_query_ast_and_deps("   ", "duckdb") == (None, set(), {})
     assert _extract_query_ast_and_deps("SELECT 1; SELECT * FROM (;", "duckdb")[1] == set()
     ast_multi, deps_multi, cols_multi = _extract_query_ast_and_deps(
@@ -196,6 +202,7 @@ def test_parse_single_model_file_kinds_and_empty(tmp_path: Path) -> None:
         "  tags [core, marts],\n"
         "  audits (not_null),\n"
         "  columns (id BIGINT),\n"
+        "  column_descriptions (id = 'Primary ID', extra_col = 'Extra'),\n"
         "  depends_on (analytics.extra_dep)\n"
         ");\n"
         "SELECT id, 'alice' AS user_name FROM analytics.src_users;",
@@ -209,7 +216,9 @@ def test_parse_single_model_file_kinds_and_empty(tmp_path: Path) -> None:
     assert rep.grains == ["id", "org_id"]
     assert rep.tags == ["core", "marts"]
     assert rep.audits == [("not_null", {})]
-    assert rep.columns_to_types == {"user_name": "varchar", "id": "bigint"}
+    assert rep.columns_to_types == {"user_name": "varchar", "id": "bigint", "extra_col": "unknown"}
+    assert rep.columns["id"].description == "Primary ID"
+    assert rep.columns["extra_col"].description == "Extra"
     assert rep.depends_on == {"analytics.src_users", "analytics.extra_dep"}
 
     ext_file = tmp_path / "src_ext.sql"

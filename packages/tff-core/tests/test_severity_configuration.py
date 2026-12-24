@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from conftest import _make_finding, _make_model
+from conftest import _make_column, _make_finding, _make_model
 from tff.core.checks.custom_exclusions import collect_custom_exclusion_findings
 from tff.core.checks.dependency_graph import collect_dependency_graph_findings
 from tff.core.checks.layer_integrity import collect_layer_integrity_findings
@@ -36,6 +36,8 @@ from tff.sqlmesh.runner import (
         ("owner", {"enabled": True, "severity": "warning"}, True, "warning"),
         ("owner", {"enabled": False, "severity": "warning"}, False, "warning"),
         ("description", {"severity": "warning"}, True, "warning"),
+        ("model_description", {"enabled": False, "severity": "error"}, False, "error"),
+        ("column_description", {"enabled": True, "severity": "warning"}, True, "warning"),
         ("grain", {"enabled": True, "severity": "warning"}, True, "warning"),
         ("grain", CheckEnabled(enabled=False, severity="error"), False, "error"),
         ("not_null", {"enabled": True, "severity": "warning"}, True, "warning"),
@@ -58,6 +60,7 @@ def test_metadata_rule_config_field_options(
     [
         "no_missing_owner",
         "no_missing_description",
+        "no_missing_column_description",
         "no_missing_grain",
         "no_missing_not_null",
         "no_missing_unique_values",
@@ -88,6 +91,16 @@ def test_metadata_subrules_inherit_group_severity(check_id: str) -> None:
             "warning",
         ),
         (
+            {"metadata": {"severity": "warning", "description": {"enabled": True, "severity": "error"}}},
+            "no_missing_description",
+            "error",
+        ),
+        (
+            {"metadata": {"severity": "warning", "column_description": {"enabled": True, "severity": "error"}}},
+            "no_missing_column_description",
+            "error",
+        ),
+        (
             {
                 "metadata": {"severity": "error", "owner": {"enabled": True, "severity": "error"}},
                 "no_missing_owner": {"severity": "warning"},
@@ -114,6 +127,7 @@ def test_metadata_inline_disable_and_severity_in_execution() -> None:
                     "severity": "warning",
                     "owner": {"enabled": True, "severity": "warning"},
                     "description": {"enabled": False, "severity": "error"},
+                    "column_description": {"enabled": True, "severity": "warning"},
                     "grain": {"enabled": False},
                     "not_null": {"enabled": False},
                     "unique_values": {"enabled": False},
@@ -121,18 +135,24 @@ def test_metadata_inline_disable_and_severity_in_execution() -> None:
             }
         }
     )
-    model = _make_model(name="core.users", path="models/core/users.sql")
+    model = _make_model(
+        name="core.users",
+        path="models/core/users.sql",
+        columns={"id": _make_column(name="id")},
+    )
     findings, _ = registry.run_checks(
         {"core.users": model},
         cfg,
-        checks=["no_missing_owner", "no_missing_description"],
+        checks=["no_missing_owner", "no_missing_description", "no_missing_column_description"],
     )
-    assert len(findings) == 1
-    assert findings[0].check == "nomissingowner"
-    assert findings[0].severity == "warning"
+    assert [(f.check, f.severity) for f in findings] == [
+        ("nomissingowner", "warning"),
+        ("nomissingcolumndescription", "warning"),
+    ]
 
     executed = get_executed_checks(cfg, checks=["sqlmesh"])
     assert "nomissingowner" in executed
+    assert "nomissingcolumndescription" in executed
     assert "nomissingdescription" not in executed
     assert "nomissinggrain" not in executed
     assert "nomissingnotnull" not in executed
