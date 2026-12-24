@@ -10,7 +10,15 @@ echo "============================================="
 echo "Running pre-push validation checks..."
 echo "============================================="
 
-# 1. Run lint check
+# 1. Verify uv.lock editable package versions are in sync
+echo "Checking uv.lock package versions..."
+uv run --frozen python scripts/sync_uv_lock.py --check
+if [ $? -ne 0 ]; then
+    echo "❌ Error: uv.lock is out of sync with pyproject.toml. Push aborted."
+    exit 1
+fi
+
+# 2. Run lint check
 echo "Running Ruff linter..."
 uv run ruff check .
 if [ $? -ne 0 ]; then
@@ -18,7 +26,7 @@ if [ $? -ne 0 ]; then
     exit 1
 fi
 
-# 2. Run test architecture & anti-bloat linter
+# 3. Run test architecture & anti-bloat linter
 echo "Running test anti-bloat linter..."
 uv run python scripts/lint_tests.py
 if [ $? -ne 0 ]; then
@@ -26,7 +34,7 @@ if [ $? -ne 0 ]; then
     exit 1
 fi
 
-# 3. Run dependency audit
+# 4. Run dependency audit
 echo "Running dependency audit..."
 uv run python scripts/audit.py --min-severity HIGH
 if [ $? -ne 0 ]; then
@@ -34,7 +42,7 @@ if [ $? -ne 0 ]; then
     exit 1
 fi
 
-# 3. Run tests with coverage XML generation
+# 5. Run tests with coverage XML generation
 echo "Running unit tests with coverage..."
 MAX_FORK_WORKERS=1 uv run pytest -n auto --cov --cov-report=xml
 if [ $? -ne 0 ]; then
@@ -42,7 +50,7 @@ if [ $? -ne 0 ]; then
     exit 1
 fi
 
-# 4. Run diff-cover against origin/main
+# 6. Run diff-cover against origin/main
 echo "Checking diff coverage..."
 uv run diff-cover coverage.xml --compare-branch=origin/main --fail-under=100
 if [ $? -ne 0 ]; then

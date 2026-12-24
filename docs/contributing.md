@@ -348,7 +348,7 @@ Before submitting a new rule or check:
 
 ## Releases & PR Titles
 
-Releases are managed by Google's `release-please` action using a single unified SemVer (`vX.Y.Z`) for `tff-core` and the official GitHub Action. On every release, CI publishes `tff-core` to PyPI and automatically updates the floating major GitHub Action tag (e.g., `v1` -> `v1.1.0`).
+Releases are managed by Google's `release-please` action using a single unified SemVer (`vX.Y.Z`) for `tff-core` and the official GitHub Action. When `release-please` opens or updates a release PR, the workflow automatically synchronizes the editable `tff-core` version in `uv.lock` via `scripts/sync_uv_lock.py`, and CI enforces parity with `scripts/sync_uv_lock.py --check`. On every release, CI publishes `tff-core` to PyPI and automatically updates the floating major GitHub Action tag (e.g., `v1` -> `v1.1.0`).
 
 Your PR titles **must** use the [Conventional Commits](https://www.conventionalcommits.org/) format so that major/minor/patch versions are calculated correctly:
 

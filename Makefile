@@ -20,6 +20,7 @@ init:
 	git config core.hooksPath .githooks
 
 lint:
+	uv run --frozen python scripts/sync_uv_lock.py --check
 	uv run ruff check .
 	uv run python scripts/lint_tests.py
 
