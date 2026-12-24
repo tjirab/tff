@@ -19,6 +19,7 @@ from tff.sqlmesh.static_parser import (
     _extract_query_ast_and_deps,
     _find_closing_paren,
     _infer_query_column_types,
+    _is_path_ignored,
     _load_sqlmesh_yaml_config,
     _parse_audits,
     _parse_column_descriptions_prop,
@@ -404,7 +405,25 @@ def test_sqlmesh_linter_config_rule_mode(
         ({}, [".ipynb_checkpoints/*"]),
         ({"ignore_patterns": "models/draft/*.sql"}, ["models/draft/*.sql"]),
         ({"ignore_patterns": "   "}, []),
-        ({"ignore_patterns": ["models/tmp/**", " *_wip.sql "]}, ["models/tmp/**", " *_wip.sql "]),
+        ({"ignore_patterns": "/**"}, []),
+        ({"ignore_patterns": "/etc/*"}, []),
+        ({"ignore_patterns": "C:\\Windows\\**"}, []),
+        ({"ignore_patterns": "C:/secret/*"}, []),
+        ({"ignore_patterns": "../../**"}, []),
+        ({"ignore_patterns": "models/../secret/*.sql"}, []),
+        ({"ignore_patterns": ".."}, []),
+        (
+            {
+                "ignore_patterns": [
+                    "/etc/*",
+                    "../../**",
+                    "models/tmp/**",
+                    " *_wip.sql ",
+                    "./models/a/*.sql",
+                ]
+            },
+            ["models/tmp/**", "*_wip.sql", "models/a/*.sql"],
+        ),
         ({"ignore_patterns": []}, []),
     ],
 )
@@ -415,20 +434,45 @@ def test_parse_ignore_patterns(yaml_cfg: dict[str, object], expected: list[str])
 def test_load_sqlmesh_models_static_ignore_patterns(tmp_path: Path) -> None:
     models_dir = tmp_path / "models"
     (models_dir / ".ipynb_checkpoints").mkdir(parents=True)
-    (models_dir / "ignored").mkdir(parents=True)
+    (models_dir / "ignored" / "nested" / "deep").mkdir(parents=True)
+    (models_dir / "a" / "b").mkdir(parents=True)
     (models_dir / "ok.sql").write_text("MODEL (name db.ok); SELECT 1 AS id;", encoding="utf-8")
     (models_dir / "ok_draft.sql").write_text("MODEL (name db.draft); SELECT 1 AS id;", encoding="utf-8")
-    (models_dir / "ignored" / "skip.sql").write_text("MODEL (name db.skip); SELECT 1 AS id;", encoding="utf-8")
-    (models_dir / ".ipynb_checkpoints" / "cp.sql").write_text("MODEL (name db.cp); SELECT 1 AS id;", encoding="utf-8")
+    (models_dir / "ignored" / "nested" / "deep" / "skip.sql").write_text(
+        "MODEL (name db.skip); SELECT 1 AS id;", encoding="utf-8"
+    )
+    (models_dir / "a" / "b" / "sub_skip.sql").write_text(
+        "MODEL (name db.sub_skip); SELECT 1 AS id;", encoding="utf-8"
+    )
+    (models_dir / ".ipynb_checkpoints" / "cp.sql").write_text(
+        "MODEL (name db.cp); SELECT 1 AS id;", encoding="utf-8"
+    )
 
     (tmp_path / "config.yaml").write_text(
-        "ignore_patterns:\n  - models/ignored/**\n  - '*_draft.sql'\n  - .ipynb_checkpoints/*\n",
+        "ignore_patterns:\n"
+        "  - models/ignored/**\n"
+        "  - models/**/sub_*.sql\n"
+        "  - '*_draft.sql'\n"
+        "  - .ipynb_checkpoints/*\n"
+        "  - '/**'\n"
+        "  - '/etc/*'\n"
+        "  - '../../**'\n"
+        "  - '../models/*.sql'\n",
         encoding="utf-8",
     )
-    assert set(load_sqlmesh_models_static(tmp_path)) == {"db.ok"}
+    with safe_mode_env(True):
+        assert set(load_sqlmesh_models_static(tmp_path)) == {"db.ok"}
+
+    assert _is_path_ignored(tmp_path.parent / "outside.sql", tmp_path.resolve(), []) is True
 
     (tmp_path / "config.yaml").write_text("ignore_patterns: []\n", encoding="utf-8")
-    assert set(load_sqlmesh_models_static(tmp_path)) == {"db.ok", "db.draft", "db.skip", "db.cp"}
+    assert set(load_sqlmesh_models_static(tmp_path)) == {
+        "db.ok",
+        "db.draft",
+        "db.skip",
+        "db.sub_skip",
+        "db.cp",
+    }
 
 
 def test_column_type_propagation_and_cycles() -> None:

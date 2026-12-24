@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import glob
+import fnmatch
 import importlib.util
 import logging
 import re
@@ -132,36 +132,71 @@ def load_sqlmesh_linter_config(root: Path) -> SqlmeshLinterConfig:
     return parse_sqlmesh_linter_config(_load_sqlmesh_yaml_config(root))
 
 
+def _sanitize_ignore_pattern(pattern: str) -> str | None:
+    """Validate and normalize a relative YAML ignore pattern, rejecting traversal and absolute paths."""
+    normalized = pattern.strip().replace("\\", "/")
+    if not normalized or normalized.startswith("/") or re.match(r"^[A-Za-z]:", normalized):
+        return None
+    parts = [part for part in normalized.split("/") if part and part != "."]
+    if not parts or any(part == ".." for part in parts):
+        return None
+    return "/".join(parts)
+
+
 def _parse_ignore_patterns(yaml_cfg: dict[str, Any]) -> list[str]:
-    """Parse ``ignore_patterns`` from SQLMesh YAML config with default fallback."""
+    """Parse and sanitize ``ignore_patterns`` from SQLMesh YAML config with default fallback."""
     raw = yaml_cfg.get("ignore_patterns")
     if isinstance(raw, str):
-        return [raw] if raw.strip() else []
+        sanitized = _sanitize_ignore_pattern(raw)
+        return [sanitized] if sanitized else []
     if isinstance(raw, list):
-        return [str(p) for p in raw if isinstance(p, str) and p.strip()]
+        return [
+            sanitized
+            for item in raw
+            if isinstance(item, str) and (sanitized := _sanitize_ignore_pattern(item))
+        ]
     return list(_DEFAULT_IGNORE_PATTERNS)
 
 
-def _collect_ignored_paths(
-    root: Path, ignore_patterns: Sequence[str]
-) -> tuple[set[Path], tuple[str, ...]]:
-    """Expand ``ignore_patterns`` relative to ``root`` into resolved paths and raw globs."""
-    resolved_ignored: set[Path] = set()
-    for pattern in ignore_patterns:
-        for matched in glob.glob(str(root / pattern), recursive=True):
-            resolved_ignored.add(Path(matched).resolve())
-    return resolved_ignored, tuple(ignore_patterns)
+def _match_glob_segments(
+    path_parts: tuple[str, ...], pattern_parts: tuple[str, ...]
+) -> bool:
+    """Match relative path segments against glob segments with ``**`` support."""
+    n = len(path_parts)
+    m = len(pattern_parts)
+    dp = [[False] * (m + 1) for _ in range(n + 1)]
+    dp[n][m] = True
+    for j in range(m - 1, -1, -1):
+        if pattern_parts[j] == "**":
+            dp[n][j] = dp[n][j + 1]
+    for i in range(n - 1, -1, -1):
+        for j in range(m - 1, -1, -1):
+            pat = pattern_parts[j]
+            if pat == "**":
+                dp[i][j] = dp[i][j + 1] or dp[i + 1][j]
+            elif fnmatch.fnmatchcase(path_parts[i], pat):
+                dp[i][j] = dp[i + 1][j + 1]
+    return dp[0][0]
 
 
 def _is_path_ignored(
-    filepath: Path, resolved_ignored: set[Path], raw_patterns: tuple[str, ...]
+    filepath: Path, resolved_root: Path, ignore_patterns: Sequence[str]
 ) -> bool:
-    """Return True if ``filepath`` matches any expanded path or raw ignore pattern."""
-    if not raw_patterns:
+    """Return True if ``filepath`` escapes ``resolved_root`` or matches any safe ignore pattern."""
+    resolved_file = filepath.resolve()
+    if not resolved_file.is_relative_to(resolved_root):
+        return True
+    if not ignore_patterns:
         return False
-    return filepath.resolve() in resolved_ignored or any(
-        filepath.match(p) for p in raw_patterns
-    )
+    rel_parts = resolved_file.relative_to(resolved_root).parts
+    for pattern in ignore_patterns:
+        pat_parts = tuple(pattern.split("/"))
+        if any(
+            _match_glob_segments(rel_parts[start:], pat_parts)
+            for start in range(len(rel_parts))
+        ):
+            return True
+    return False
 
 
 def is_sqlmesh_installed() -> bool:
@@ -866,15 +901,15 @@ def load_sqlmesh_models_static(
         yaml_dialect = defaults.get("dialect") if isinstance(defaults, dict) else None
         resolved_dialect = str(dialect or yaml_dialect or "duckdb").lower()
 
+        resolved_root = root.resolve()
         ignore_patterns = _parse_ignore_patterns(yaml_cfg)
-        resolved_ignored, raw_patterns = _collect_ignored_paths(root, ignore_patterns)
 
         models_dir = root / "models"
         if not models_dir.is_dir():
             continue
 
         for sql_file in sorted(models_dir.rglob("*.sql")):
-            if _is_path_ignored(sql_file, resolved_ignored, raw_patterns):
+            if _is_path_ignored(sql_file, resolved_root, ignore_patterns):
                 continue
             tasks.append((sql_file, resolved_dialect))
 
