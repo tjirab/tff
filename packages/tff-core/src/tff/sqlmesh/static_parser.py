@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import glob
 import importlib.util
 import logging
 import re
 import sys
+from collections import deque
 from concurrent.futures import ProcessPoolExecutor
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Literal, Sequence
 
 import sqlglot
 import sqlglot.expressions as exp
@@ -19,6 +22,7 @@ from tff.core.config import is_safe_mode
 from tff.core.exceptions import TffConfigError, TffDependencyError, TffError
 from tff.core.model import ColumnRepresentation, ModelRepresentation, read_file_safe
 from tff.core.parallel import get_max_workers, get_process_pool_threshold
+from tff.core.registry import normalize_check_name
 from tff.core.utils.jinja import clean_jinja_for_parsing
 
 logger = logging.getLogger(__name__)
@@ -39,6 +43,125 @@ SQLMESH_PYTHON_DIRS: tuple[str, ...] = (
     "signals",
     "linter",
 )
+
+_DEFAULT_IGNORE_PATTERNS: tuple[str, ...] = (".ipynb_checkpoints/*",)
+
+_STRING_FUNCTIONS = (
+    exp.Lower,
+    exp.Upper,
+    exp.Trim,
+    exp.Concat,
+    exp.ConcatWs,
+    exp.Substring,
+    exp.DPipe,
+    exp.ToChar,
+)
+
+_DATE_FUNCTIONS = (
+    exp.Date,
+    exp.TsOrDsToDate,
+    exp.CurrentDate,
+)
+
+_TIMESTAMP_FUNCTIONS = (
+    exp.DateTrunc,
+    exp.TimestampTrunc,
+    exp.DatetimeTrunc,
+    exp.Timestamp,
+    exp.TsOrDsToTimestamp,
+    exp.Datetime,
+    exp.CurrentTimestamp,
+)
+
+
+@dataclass(frozen=True)
+class SqlmeshLinterConfig:
+    """Declarative SQLMesh ``linter`` configuration parsed from YAML."""
+
+    configured: bool = False
+    enabled: bool = False
+    rules: frozenset[str] = frozenset()
+    warn_rules: frozenset[str] = frozenset()
+    ignored_rules: frozenset[str] = frozenset()
+
+    def rule_mode(
+        self, candidate_names: Sequence[str] | set[str]
+    ) -> Literal["default", "error", "warning", "skip"]:
+        """Return effective static rule mode for ``candidate_names``."""
+        if not self.configured:
+            return "default"
+        if not self.enabled:
+            return "skip"
+        norm_candidates = {normalize_check_name(n) for n in candidate_names if n}
+        if "all" in self.ignored_rules or bool(norm_candidates & self.ignored_rules):
+            return "skip"
+        if "all" in self.rules or bool(norm_candidates & self.rules):
+            return "error"
+        if "all" in self.warn_rules or bool(norm_candidates & self.warn_rules):
+            return "warning"
+        return "skip"
+
+
+def _parse_rule_name_set(raw: Any) -> frozenset[str]:
+    """Normalize a YAML rule list or scalar string into a frozenset of check names."""
+    if isinstance(raw, str):
+        return frozenset({normalize_check_name(raw)}) if raw.strip() else frozenset()
+    if isinstance(raw, (list, tuple, set, frozenset)):
+        return frozenset(
+            normalize_check_name(str(item)) for item in raw if str(item).strip()
+        )
+    return frozenset()
+
+
+def parse_sqlmesh_linter_config(yaml_cfg: dict[str, Any]) -> SqlmeshLinterConfig:
+    """Extract declarative ``linter`` settings from parsed SQLMesh YAML config."""
+    linter_raw = yaml_cfg.get("linter")
+    if not isinstance(linter_raw, dict):
+        return SqlmeshLinterConfig()
+    return SqlmeshLinterConfig(
+        configured=True,
+        enabled=bool(linter_raw.get("enabled", False)),
+        rules=_parse_rule_name_set(linter_raw.get("rules")),
+        warn_rules=_parse_rule_name_set(linter_raw.get("warn_rules")),
+        ignored_rules=_parse_rule_name_set(linter_raw.get("ignored_rules")),
+    )
+
+
+def load_sqlmesh_linter_config(root: Path) -> SqlmeshLinterConfig:
+    """Load declarative SQLMesh ``linter`` settings from ``root``."""
+    return parse_sqlmesh_linter_config(_load_sqlmesh_yaml_config(root))
+
+
+def _parse_ignore_patterns(yaml_cfg: dict[str, Any]) -> list[str]:
+    """Parse ``ignore_patterns`` from SQLMesh YAML config with default fallback."""
+    raw = yaml_cfg.get("ignore_patterns")
+    if isinstance(raw, str):
+        return [raw] if raw.strip() else []
+    if isinstance(raw, list):
+        return [str(p) for p in raw if isinstance(p, str) and p.strip()]
+    return list(_DEFAULT_IGNORE_PATTERNS)
+
+
+def _collect_ignored_paths(
+    root: Path, ignore_patterns: Sequence[str]
+) -> tuple[set[Path], tuple[str, ...]]:
+    """Expand ``ignore_patterns`` relative to ``root`` into resolved paths and raw globs."""
+    resolved_ignored: set[Path] = set()
+    for pattern in ignore_patterns:
+        for matched in glob.glob(str(root / pattern), recursive=True):
+            resolved_ignored.add(Path(matched).resolve())
+    return resolved_ignored, tuple(ignore_patterns)
+
+
+def _is_path_ignored(
+    filepath: Path, resolved_ignored: set[Path], raw_patterns: tuple[str, ...]
+) -> bool:
+    """Return True if ``filepath`` matches any expanded path or raw ignore pattern."""
+    if not raw_patterns:
+        return False
+    return filepath.resolve() in resolved_ignored or any(
+        filepath.match(p) for p in raw_patterns
+    )
 
 
 def is_sqlmesh_installed() -> bool:
@@ -328,14 +451,154 @@ def extract_model_block(sql_text: str) -> tuple[dict[str, str], str]:
     return props, rest
 
 
-def _infer_projection_type(node: exp.Expr) -> str | None:
-    """Infer coarse SQL column data type from literal/cast AST nodes."""
+def _lookup_upstream_schema(
+    table: exp.Table,
+    upstream_schemas: dict[str, dict[str, str]],
+) -> dict[str, str]:
+    """Find the best matching upstream column schema map for ``table``."""
+    name = table.name.lower() if table.name else ""
+    db = table.db.lower() if table.db else ""
+    cat = table.catalog.lower() if table.catalog else ""
+    candidates: list[str] = []
+    if cat and db:
+        candidates.append(f"{cat}.{db}.{name}")
+    if db:
+        candidates.append(f"{db}.{name}")
+    if name:
+        candidates.append(name)
+    for candidate in candidates:
+        if candidate in upstream_schemas:
+            return upstream_schemas[candidate]
+    return {}
+
+
+def _infer_expr_type(
+    node: exp.Expr,
+    source_schemas: dict[str, dict[str, str]],
+) -> str | None:
+    """Infer coarse SQL column data type from literal, cast, function, or column AST nodes."""
     inner = node.this if isinstance(node, exp.Alias) else node
+    while isinstance(inner, exp.Paren) and inner.this is not None:
+        inner = inner.this
     if isinstance(inner, exp.Cast):
         return inner.to.sql().lower()
     if isinstance(inner, exp.Literal):
         return "varchar" if inner.is_string else ("double" if "." in str(inner.this) else "int")
+    if isinstance(inner, exp.Boolean):
+        return "boolean"
+    if isinstance(inner, _STRING_FUNCTIONS):
+        return "varchar"
+    if isinstance(inner, _DATE_FUNCTIONS):
+        return "date"
+    if isinstance(inner, _TIMESTAMP_FUNCTIONS):
+        return "timestamp"
+    if isinstance(inner, exp.Coalesce):
+        args = [inner.this] if inner.this is not None else []
+        args.extend(inner.expressions)
+        for arg in args:
+            inferred = _infer_expr_type(arg, source_schemas)
+            if inferred:
+                return inferred
+        return None
+    if isinstance(inner, exp.Column):
+        col_name = inner.name.lower()
+        if inner.table:
+            return source_schemas.get(inner.table.lower(), {}).get(col_name)
+        for schema in source_schemas.values():
+            if col_name in schema:
+                return schema[col_name]
     return None
+
+
+def _copy_star_columns(
+    target: dict[str, str],
+    src_schema: dict[str, str],
+    except_cols: set[str],
+) -> None:
+    """Copy non-excluded column types from ``src_schema`` into ``target`` without overwriting."""
+    for col_name, dtype in src_schema.items():
+        if col_name not in except_cols:
+            target.setdefault(col_name, dtype)
+
+
+def _infer_query_column_types(
+    query: exp.Query,
+    upstream_schemas: dict[str, dict[str, str]],
+    cte_schemas: dict[str, dict[str, str]] | None = None,
+) -> dict[str, str]:
+    """Propagate inferred column types across CTEs, subqueries, unions, ``SELECT *``, and upstream models."""
+    if isinstance(query, exp.Subquery):
+        return (
+            _infer_query_column_types(query.this, upstream_schemas, cte_schemas)
+            if isinstance(query.this, exp.Query)
+            else {}
+        )
+
+    local_ctes = dict(cte_schemas or {})
+    with_ = query.args.get("with_")
+    if with_ is not None:
+        for cte in with_.expressions:
+            if cte.alias_or_name and isinstance(cte.this, exp.Query):
+                local_ctes[cte.alias_or_name.lower()] = _infer_query_column_types(
+                    cte.this, upstream_schemas, local_ctes
+                )
+
+    if isinstance(query, exp.Union):
+        return (
+            _infer_query_column_types(query.this, upstream_schemas, local_ctes)
+            if isinstance(query.this, exp.Query)
+            else {}
+        )
+
+    sources: list[exp.Expr] = []
+    from_ = query.args.get("from_")
+    if from_ is not None and from_.this is not None:
+        sources.append(from_.this)
+    for join in query.args.get("joins") or []:
+        if join.this is not None:
+            sources.append(join.this)
+
+    source_schemas: dict[str, dict[str, str]] = {}
+    for idx, src in enumerate(sources):
+        if isinstance(src, exp.Subquery) and isinstance(src.this, exp.Query):
+            alias = src.alias.lower() if src.alias else f"__subquery_{idx}"
+            source_schemas[alias] = _infer_query_column_types(
+                src.this, upstream_schemas, local_ctes
+            )
+        elif isinstance(src, exp.Table):
+            alias = src.alias.lower() if src.alias else src.name.lower()
+            if not src.db and src.name.lower() in local_ctes:
+                source_schemas[alias] = local_ctes[src.name.lower()]
+            else:
+                source_schemas[alias] = _lookup_upstream_schema(src, upstream_schemas)
+
+    inferred: dict[str, str] = {}
+    for sel in query.selects:
+        if isinstance(sel, exp.Star):
+            except_cols = {
+                c.name.lower() for c in (sel.args.get("except_") or []) if c.name
+            }
+            for src_schema in source_schemas.values():
+                _copy_star_columns(inferred, src_schema, except_cols)
+            continue
+        if isinstance(sel, exp.Column) and isinstance(sel.this, exp.Star):
+            except_cols = {
+                c.name.lower() for c in (sel.this.args.get("except_") or []) if c.name
+            }
+            _copy_star_columns(
+                inferred,
+                source_schemas.get(sel.table.lower(), {}),
+                except_cols,
+            )
+            continue
+        col_name = sel.alias_or_name
+        if not col_name or col_name == "*":
+            continue
+        inferred_type = _infer_expr_type(sel, source_schemas)
+        if inferred_type:
+            inferred[col_name.lower()] = inferred_type
+
+    return inferred
 
 
 def _extract_query_ast_and_deps(
@@ -368,15 +631,11 @@ def _extract_query_ast_and_deps(
         if table_parts:
             depends_on.add(".".join(table_parts))
 
-    inferred_cols: dict[str, str] = {}
-    if isinstance(parsed_ast, exp.Query):
-        for sel in parsed_ast.selects:
-            col_name = sel.alias_or_name
-            if not col_name or col_name == "*":
-                continue
-            inferred_type = _infer_projection_type(sel)
-            if inferred_type:
-                inferred_cols[col_name.lower()] = inferred_type
+    inferred_cols = (
+        _infer_query_column_types(parsed_ast, {})
+        if isinstance(parsed_ast, exp.Query)
+        else {}
+    )
 
     return parsed_ast, depends_on, inferred_cols
 
@@ -472,6 +731,75 @@ def _normalize_dependency_references(models: dict[str, ModelRepresentation]) -> 
         model.depends_on = resolved
 
 
+def _topological_model_order(models: dict[str, ModelRepresentation]) -> list[str]:
+    """Return model keys in topological upstream-first order, tolerating cycles."""
+    in_degree: dict[str, int] = {name: 0 for name in models}
+    dependents: dict[str, list[str]] = {name: [] for name in models}
+
+    for name, model in models.items():
+        for dep in model.depends_on:
+            if dep in models and dep != name:
+                in_degree[name] += 1
+                dependents[dep].append(name)
+
+    queue = deque(name for name, deg in in_degree.items() if deg == 0)
+    ordered: list[str] = []
+    while queue:
+        current = queue.popleft()
+        ordered.append(current)
+        for nxt in dependents[current]:
+            in_degree[nxt] -= 1
+            if in_degree[nxt] == 0:
+                queue.append(nxt)
+
+    if len(ordered) < len(models):
+        seen = set(ordered)
+        ordered.extend(name for name in models if name not in seen)
+    return ordered
+
+
+def _register_upstream_schema(
+    upstream_schemas: dict[str, dict[str, str]],
+    model_name: str,
+    col_types: dict[str, str],
+) -> None:
+    """Register canonical, db-qualified, and short table aliases for ``col_types``."""
+    if not col_types:
+        return
+    clean = model_name.replace('"', "").lower()
+    upstream_schemas[clean] = col_types
+    parts = clean.split(".")
+    if len(parts) >= 2:
+        upstream_schemas.setdefault(".".join(parts[-2:]), col_types)
+    upstream_schemas.setdefault(parts[-1], col_types)
+
+
+def _propagate_column_types(models: dict[str, ModelRepresentation]) -> None:
+    """Propagate inferred column types from upstream models through CTEs and ``SELECT *``."""
+    upstream_schemas: dict[str, dict[str, str]] = {}
+    for model_name in _topological_model_order(models):
+        model = models[model_name]
+        if isinstance(model.expression, exp.Query):
+            propagated = _infer_query_column_types(model.expression, upstream_schemas)
+            for col_name, dtype in propagated.items():
+                existing = model.columns_to_types.get(col_name)
+                if existing is not None and existing != "unknown":
+                    continue
+                model.columns_to_types[col_name] = dtype
+                if col_name in model.columns:
+                    model.columns[col_name].data_type = dtype
+                else:
+                    model.columns[col_name] = ColumnRepresentation(
+                        name=col_name,
+                        data_type=dtype,
+                    )
+        _register_upstream_schema(
+            upstream_schemas,
+            model_name,
+            {k.lower(): v for k, v in model.columns_to_types.items()},
+        )
+
+
 def _parse_single_model_file_task(
     task: tuple[Path, str],
 ) -> ModelRepresentation | None:
@@ -538,11 +866,16 @@ def load_sqlmesh_models_static(
         yaml_dialect = defaults.get("dialect") if isinstance(defaults, dict) else None
         resolved_dialect = str(dialect or yaml_dialect or "duckdb").lower()
 
+        ignore_patterns = _parse_ignore_patterns(yaml_cfg)
+        resolved_ignored, raw_patterns = _collect_ignored_paths(root, ignore_patterns)
+
         models_dir = root / "models"
         if not models_dir.is_dir():
             continue
 
         for sql_file in sorted(models_dir.rglob("*.sql")):
+            if _is_path_ignored(sql_file, resolved_ignored, raw_patterns):
+                continue
             tasks.append((sql_file, resolved_dialect))
 
     models = {
@@ -554,4 +887,5 @@ def load_sqlmesh_models_static(
         )
     }
     _normalize_dependency_references(models)
+    _propagate_column_types(models)
     return models

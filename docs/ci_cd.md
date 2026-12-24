@@ -135,7 +135,7 @@ When running in CI/CD, different transformation engines handle metadata, DAG com
 
 | Engine | Compilation Required? | How Feature Branch is Evaluated | How Base Branch (`main`) is Evaluated | Does `only-changed: true` require compiling `main`? |
 | :--- | :--- | :--- | :--- | :--- |
-| **SQLMesh** | No | Python AST & SQLGlot semantic parser (`Context`) | Independent in-memory `Context` on temp worktree | No (`git diff` only) |
+| **SQLMesh** | No | Zero-dep YAML + SQLGlot static parser, or `Context` (`tff-core[sqlmesh]`) | Independent in-memory evaluation on temp worktree | No (`git diff` only) |
 | **Dataform** | Optional | Precompiled manifest, CLI on-the-fly, or static `.sqlx` fallback | Static `.sqlx` AST parser or on-the-fly CLI compile | No (`git diff` only) |
 | **Bruin** | Optional | Precompiled pipeline JSON, CLI on-the-fly, or static source parser | Static source parser (`.bruin.yml`, `pipeline.yml`, `assets/**/*`) or CLI | No (`git diff` only) |
 | **dbt** | Yes (`dbt compile`) | Reads local `target/manifest.json` | Requires `manifest.json` (or gracefully skips baseline delta) | No (`git diff` only) |
@@ -152,11 +152,13 @@ It is important to separate **changed-files gating** from **baseline score diffi
 
 #### 2. SQLMesh: Zero-Compilation Native Evaluation
 
-SQLMesh parses `.sql` and `.py` model definitions directly into an AST using SQLGlot and Python's semantic engine.
+SQLMesh requires zero pre-compilation and supports two evaluation modes on both the feature branch and the temporary git worktree for `main`:
 
-* **In-Memory Analysis**: tff instantiates an in-memory SQLMesh `Context` via `FitnessLoader` on both the feature branch and the temporary git worktree for `main`.
-* **Zero Credentials**: No warehouse connection or database profile is required.
-* **Instant Diffing**: Baseline comparison against `main` runs automatically and instantly in memory.
+* **Zero-Dependency Declarative Mode** (default with bare `tff-core`): Parses declarative YAML config (`settings.yaml`/`config.yaml`/`sqlmesh.yaml`, including `model_defaults.dialect`, `ignore_patterns`, and `linter.{enabled,rules,warn_rules,ignored_rules}`) and `.sql` models via PyYAML and SQLGlot, with lightweight CTE, `SELECT *`, and upstream column type propagation for `join_type_parity` and `column_types`. Works safely with `safe-mode: "true"`.
+* **Full SQLMesh Runtime** (`tff-core[sqlmesh]`): Instantiates an in-memory SQLMesh `Context` via `FitnessLoader` for Python configs, models, macros, materializations, signals, custom `linter/*.py` rules, and SQLMesh-native semantic rules (`ambiguousorinvalidcolumn`, `invalidselectstarexpansion`). Executing Python assets requires `safe-mode: "false"` on trusted repositories.
+* **Zero Credentials & Instant Diffing**: No warehouse connection or database profile is required, and baseline comparison against `main` runs automatically in memory.
+
+See [Zero-Dependency Declarative Mode & Limitations](sqlmesh.md#zero-dependency-declarative-mode-limitations) for details.
 
 #### 3. Dataform: 3-Tier Resolution Strategy
 
@@ -315,9 +317,9 @@ repos:
 
 ### Declaring Adapter Dependencies
 
-The pre-commit hooks default to bare `tff-core`, which supports **dbt**, **Dataform**, and **Bruin** out of the box.
+The pre-commit hooks default to bare `tff-core`, which supports **dbt**, **Dataform**, **Bruin**, and declarative YAML + `.sql` **SQLMesh** projects out of the box.
 
-For **SQLMesh** projects, declare `additional_dependencies: ["tff-core[sqlmesh]"]`:
+For **SQLMesh** projects using Python configs, models, macros, or custom linter rules, declare `additional_dependencies: ["tff-core[sqlmesh]"]`:
 
 ```yaml
   - repo: https://github.com/tjirab/tff

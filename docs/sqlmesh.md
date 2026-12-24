@@ -9,14 +9,16 @@ tff integrates with [SQLMesh](https://sqlmesh.com) using the `tff-core` package 
 
 ## Installation
 
-Install the SQLMesh adapter extra:
+For declarative YAML + `.sql` SQLMesh projects, bare `tff-core` includes a zero-dependency static parser powered by PyYAML and SQLGlot. Install the `sqlmesh` extra when you need native `sqlmesh lint` integration or Python-based SQLMesh assets:
 
 ```bash
-# With uv:
-uv add "tff-core[sqlmesh]"
+# Declarative YAML + .sql projects (zero sqlmesh dependency):
+uv add tff-core
+# or: pip install tff-core
 
-# Or pip:
-pip install "tff-core[sqlmesh]"
+# Full SQLMesh runtime (Python configs/models/macros/linter rules & native sqlmesh lint):
+uv add "tff-core[sqlmesh]"
+# or: pip install "tff-core[sqlmesh]"
 ```
 
 ---
@@ -137,6 +139,27 @@ tff health [--project PATH] [--config PATH] [--provider PROVIDER] [--fail-under 
 
 ---
 
+## Zero-Dependency Declarative Mode & Limitations
+
+When the optional `sqlmesh` package is not installed, `tff lint`, `tff health`, and `tff action` automatically fall back to the built-in static parser (`load_sqlmesh_models_static`) for declarative SQLMesh projects.
+
+### Supported Without `sqlmesh`
+
+* **Declarative YAML config** (`settings.yaml`, `settings.yml`, `config.yaml`, `config.yml`, `sqlmesh.yaml`, `sqlmesh.yml`):
+    * `model_defaults.dialect` for SQLGlot parsing.
+    * `ignore_patterns` (defaults to `[".ipynb_checkpoints/*"]`) to exclude matching `.sql` files.
+    * `linter.enabled`, `linter.rules`, `linter.warn_rules`, and `linter.ignored_rules` (including `"all"` and `nopositionalgroupbyororderby`) to mirror SQLMesh linter filtering and warning severities.
+* **Static `.sql` model parsing**: Extracts `MODEL (...)` properties (`name`, `kind`, `dialect`, `owner`, `description`, `grain`/`grains`, `tags`, `audits`, `columns`, `column_descriptions`, `depends_on`), ASTs, and dependencies.
+* **Lightweight column type propagation**: Infers types from literals, `CAST`/`TRY_CAST`, booleans, common string/date/timestamp functions, and `COALESCE`, and propagates them topologically across CTEs, subqueries, `UNION` branches, `SELECT *`, `t.*`, and upstream models so `join_type_parity` and `column_types` work without the SQLMesh engine. Explicit `columns (...)` declarations always take precedence.
+
+### Limitations Requiring `tff-core[sqlmesh]`
+
+* **Python runtime assets**: Projects with `config.py` (without a declarative YAML config) or non-empty Python files under `models/`, `macros/`, `materializations/`, `signals/`, or `linter/` require `tff-core[sqlmesh]` (and `safe-mode: false` on trusted repositories).
+* **SQLMesh macro expansion & native semantic rules**: Complex SQLMesh macros and SQLMesh-native rules (`ambiguousorinvalidcolumn`, `invalidselectstarexpansion`) require the full `sqlmesh` runtime.
+* **Warehouse-specific or untyped expressions**: Expressions that cannot be inferred statically (e.g. untyped external tables without `columns (...)` declarations or arbitrary UDFs) remain untyped unless declared explicitly in `MODEL (columns (...))`.
+
+---
+
 ## Pre-commit Integration
 
 Enforce tff fitness functions automatically on git commit using [pre-commit](https://pre-commit.com/):
@@ -151,7 +174,7 @@ repos:
         additional_dependencies: ["tff-core[sqlmesh]"]
 ```
 
-Because SQLMesh projects require the `sqlmesh` Python engine to load and evaluate models, specify `additional_dependencies: ["tff-core[sqlmesh]"]` so pre-commit installs SQLMesh into the hook's isolated virtual environment.
+For declarative YAML + `.sql` SQLMesh projects, bare `tff-core` works without `additional_dependencies`. Add `additional_dependencies: ["tff-core[sqlmesh]"]` when your project uses Python configs, models, macros, signals, materializations, or custom SQLMesh linter rules.
 
 ---
 
@@ -189,6 +212,7 @@ jobs:
 ```
 
 ### Zero-Compilation In-Memory Evaluation
-Unlike manifest-driven tools, **SQLMesh requires zero pre-compilation, zero external manifest files, and zero warehouse credentials**. tff parses `.sql` and `.py` model definitions directly using SQLGlot and Python's semantic engine. When running baseline diffing (`diff-against-base: true`), tff evaluates `origin/main` cleanly in memory in a temporary worktree. For more details, see the [CI/CD Guide](ci_cd.md#2-sqlmesh-zero-compilation-native-evaluation).
+
+Unlike manifest-driven tools, **SQLMesh requires zero pre-compilation, zero external manifest files, and zero warehouse credentials**. For declarative YAML + `.sql` projects, tff parses models directly with PyYAML and SQLGlot without requiring `sqlmesh` installed; when `tff-core[sqlmesh]` is installed, tff uses SQLMesh's Python semantic engine for full macro and Python-model support. When running baseline diffing (`diff-against-base: true`), tff evaluates `origin/main` cleanly in memory in a temporary worktree. For more details, see the [CI/CD Guide](ci_cd.md#2-sqlmesh-zero-compilation-native-evaluation).
 
 For advanced inputs, matrix setups, and PR comment details, see the [CI/CD Guide](ci_cd.md).
