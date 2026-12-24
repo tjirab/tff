@@ -12,24 +12,30 @@ import pytest
 
 from conftest import _make_model
 from tff.core.adapter import get_adapter
-from tff.core.config import FitnessFunctionsConfig, safe_mode_env
+from tff.core.config import ColumnTypeRuleEntry, FitnessFunctionsConfig, safe_mode_env
 from tff.core.exceptions import TffConfigError, TffDependencyError, TffFileError
 from tff.sqlmesh.adapter import SQLMeshAdapter
 from tff.sqlmesh.static_parser import (
     _extract_query_ast_and_deps,
     _find_closing_paren,
+    _infer_query_column_types,
+    _is_path_ignored,
     _load_sqlmesh_yaml_config,
     _parse_audits,
     _parse_column_descriptions_prop,
     _parse_columns_prop,
     _parse_identifier_list,
+    _parse_ignore_patterns,
     _parse_single_model_file,
+    _propagate_column_types,
     _split_top_level_commas,
+    _topological_model_order,
     assert_sqlmesh_safe_mode,
     assert_static_sqlmesh_supported,
     extract_model_block,
     is_sqlmesh_installed,
     load_sqlmesh_models_static,
+    parse_sqlmesh_linter_config,
 )
 
 
@@ -185,7 +191,7 @@ def test_static_parser_micro_helpers() -> None:
     )
     assert ast_multi is not None
     assert deps_multi == {"raw.src"}
-    assert cols_multi == {"id": "text", "amt": "double", "lbl": "varchar"}
+    assert cols_multi == {"a": "int", "id": "text", "amt": "double", "lbl": "varchar"}
 
 
 def test_parse_single_model_file_kinds_and_empty(tmp_path: Path) -> None:
@@ -382,3 +388,246 @@ def test_sqlmesh_adapter_load_models_import_error_fallback_and_runtime(
         loaded = SQLMeshAdapter().load_models(tmp_path)
     assert set(loaded) == {"stub"}
     mock_ctx.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "yaml_cfg,candidate,expected",
+    [
+        ({}, ["banselectstar"], "default"),
+        ({"linter": {"enabled": False, "rules": ["banselectstar"]}}, ["banselectstar"], "skip"),
+        ({"linter": {"enabled": True, "rules": "ban_select_star"}}, ["banselectstar"], "error"),
+        ({"linter": {"enabled": True, "rules": ["  "]}}, ["banselectstar"], "skip"),
+        ({"linter": {"enabled": True, "rules": 123}}, ["banselectstar"], "skip"),
+        ({"linter": {"enabled": True, "rules": ["all"]}}, ["nomissingowner"], "error"),
+        ({"linter": {"enabled": True, "warn_rules": ["nomissingowner"]}}, ["nomissingowner"], "warning"),
+        ({"linter": {"enabled": True, "rules": ["all"], "ignored_rules": ["sqlcomplexity"]}}, ["sqlcomplexity"], "skip"),
+        ({"linter": {"enabled": True, "rules": ["banselectstar"], "ignored_rules": ["all"]}}, ["banselectstar"], "skip"),
+    ],
+)
+def test_sqlmesh_linter_config_rule_mode(
+    yaml_cfg: dict[str, object], candidate: list[str], expected: str
+) -> None:
+    assert parse_sqlmesh_linter_config(yaml_cfg).rule_mode(candidate) == expected
+
+
+@pytest.mark.parametrize(
+    "yaml_cfg,expected",
+    [
+        ({}, [".ipynb_checkpoints/*"]),
+        ({"ignore_patterns": "models/draft/*.sql"}, ["models/draft/*.sql"]),
+        ({"ignore_patterns": "   "}, []),
+        ({"ignore_patterns": "/**"}, []),
+        ({"ignore_patterns": "/etc/*"}, []),
+        ({"ignore_patterns": "C:\\Windows\\**"}, []),
+        ({"ignore_patterns": "C:/secret/*"}, []),
+        ({"ignore_patterns": "../../**"}, []),
+        ({"ignore_patterns": "models/../secret/*.sql"}, []),
+        ({"ignore_patterns": ".."}, []),
+        (
+            {
+                "ignore_patterns": [
+                    "/etc/*",
+                    "../../**",
+                    "models/tmp/**",
+                    " *_wip.sql ",
+                    "./models/a/*.sql",
+                ]
+            },
+            ["models/tmp/**", "*_wip.sql", "models/a/*.sql"],
+        ),
+        ({"ignore_patterns": []}, []),
+    ],
+)
+def test_parse_ignore_patterns(yaml_cfg: dict[str, object], expected: list[str]) -> None:
+    assert _parse_ignore_patterns(yaml_cfg) == expected
+
+
+def test_load_sqlmesh_models_static_ignore_patterns(tmp_path: Path) -> None:
+    models_dir = tmp_path / "models"
+    (models_dir / ".ipynb_checkpoints").mkdir(parents=True)
+    (models_dir / "ignored" / "nested" / "deep").mkdir(parents=True)
+    (models_dir / "a" / "b").mkdir(parents=True)
+    (models_dir / "ok.sql").write_text("MODEL (name db.ok); SELECT 1 AS id;", encoding="utf-8")
+    (models_dir / "ok_draft.sql").write_text("MODEL (name db.draft); SELECT 1 AS id;", encoding="utf-8")
+    (models_dir / "ignored" / "nested" / "deep" / "skip.sql").write_text(
+        "MODEL (name db.skip); SELECT 1 AS id;", encoding="utf-8"
+    )
+    (models_dir / "a" / "b" / "sub_skip.sql").write_text(
+        "MODEL (name db.sub_skip); SELECT 1 AS id;", encoding="utf-8"
+    )
+    (models_dir / ".ipynb_checkpoints" / "cp.sql").write_text(
+        "MODEL (name db.cp); SELECT 1 AS id;", encoding="utf-8"
+    )
+
+    (tmp_path / "config.yaml").write_text(
+        "ignore_patterns:\n"
+        "  - models/ignored/**\n"
+        "  - models/**/sub_*.sql\n"
+        "  - '*_draft.sql'\n"
+        "  - .ipynb_checkpoints/*\n"
+        "  - '/**'\n"
+        "  - '/etc/*'\n"
+        "  - '../../**'\n"
+        "  - '../models/*.sql'\n",
+        encoding="utf-8",
+    )
+    with safe_mode_env(True):
+        assert set(load_sqlmesh_models_static(tmp_path)) == {"db.ok"}
+
+    assert _is_path_ignored(tmp_path.parent / "outside.sql", tmp_path.resolve(), []) is True
+
+    (tmp_path / "config.yaml").write_text("ignore_patterns: []\n", encoding="utf-8")
+    assert set(load_sqlmesh_models_static(tmp_path)) == {
+        "db.ok",
+        "db.draft",
+        "db.skip",
+        "db.sub_skip",
+        "db.cp",
+    }
+
+
+def test_column_type_propagation_and_cycles() -> None:
+    import sqlglot
+    from sqlglot import exp
+
+    upstream = {"cat.db.src": {"id": "varchar", "amt": "double"}}
+    q = sqlglot.parse_one(
+        "WITH c AS (SELECT s.id, (true) AS ok, LOWER(s.id) AS lbl, CURRENT_DATE AS dt, "
+        "CURRENT_TIMESTAMP AS ts, COALESCE(NULL, s.amt) AS c_amt, COALESCE(NULL, NULL) AS unk, "
+        "TRY_CAST(1 AS BIGINT) AS big, x.missing AS m "
+        "FROM cat.db.src s JOIN (SELECT 1 AS sub_id) sub ON 1=1) "
+        "SELECT c.* EXCLUDE (m), sub.sub_id, id, CASE WHEN true THEN 1 END FROM c CROSS JOIN (SELECT 1 AS sub_id) sub",
+        read="duckdb",
+    )
+    inferred = _infer_query_column_types(q, upstream)
+    assert inferred["id"] == "varchar"
+    assert inferred["ok"] == "boolean"
+    assert inferred["lbl"] == "varchar"
+    assert inferred["dt"] == "date"
+    assert inferred["ts"] == "timestamp"
+    assert inferred["c_amt"] == "double"
+    assert inferred["big"] == "bigint"
+    assert inferred["sub_id"] == "int"
+    assert "unk" not in inferred and "m" not in inferred
+
+    sub_ast = exp.Subquery(this=sqlglot.parse_one("SELECT 'a' AS s UNION ALL SELECT 'b' AS s", read="duckdb"))
+    assert _infer_query_column_types(sub_ast, {}) == {"s": "varchar"}
+
+    a = _make_model(
+        name="a",
+        dialect="duckdb",
+        depends_on={"b"},
+        columns_to_types={"id": "varchar", "note": "unknown"},
+        query="SELECT 1 AS id, 'hi' AS note, 2 AS extra",
+        expression=sqlglot.parse_one("SELECT 1 AS id, 'hi' AS note, 2 AS extra", read="duckdb"),
+    )
+    a.columns["note"].description = "kept"
+    b = _make_model(
+        name="b",
+        dialect="duckdb",
+        depends_on={"a"},
+        columns_to_types={},
+        query="SELECT * FROM a",
+        expression=sqlglot.parse_one("SELECT * FROM a", read="duckdb"),
+    )
+    c = _make_model(name="c", dialect="duckdb", depends_on=set(), columns_to_types={})
+    assert set(_topological_model_order({"a": a, "b": b, "c": c})) == {"a", "b", "c"}
+    _propagate_column_types({"a": a, "b": b, "c": c})
+    assert a.columns_to_types == {"id": "varchar", "note": "varchar", "extra": "int"}
+    assert a.columns["note"].description == "kept"
+    assert b.columns_to_types == {"id": "varchar", "note": "varchar", "extra": "int"}
+
+
+def test_static_runner_linter_config_and_multi_root(tmp_path: Path) -> None:
+    from tff.sqlmesh.runner import _group_models_by_linter_config, _run_static_model_rules, run_all_checks
+
+    proj_a = tmp_path / "proj_a"
+    proj_b = tmp_path / "proj_b"
+    (proj_a / "models").mkdir(parents=True)
+    (proj_b / "models").mkdir(parents=True)
+    (proj_a / "settings.yaml").write_text(
+        "model_defaults:\n  dialect: duckdb\n"
+        "linter:\n  enabled: true\n  rules: [nopositionalgroupbyororderby]\n  warn_rules: [banselectstar]\n",
+        encoding="utf-8",
+    )
+    (proj_a / "models" / "a.sql").write_text(
+        "MODEL (name db.a); SELECT * FROM raw.t GROUP BY 1 ORDER BY 1;", encoding="utf-8"
+    )
+    (proj_b / "settings.yaml").write_text(
+        "model_defaults:\n  dialect: duckdb\nlinter:\n  enabled: false\n  rules: [banselectstar]\n",
+        encoding="utf-8",
+    )
+    (proj_b / "models" / "b.sql").write_text(
+        "MODEL (name db.b); SELECT * FROM raw.t;", encoding="utf-8"
+    )
+
+    cfg = FitnessFunctionsConfig()
+    cfg.rules.ban_select_star.enabled = True
+    cfg.rules.no_positional_group_by_or_order_by.enabled = True
+    cfg.rules.no_positional_group_by.enabled = True
+    cfg.rules.no_positional_order_by.enabled = True
+    cfg.rules.column_types.enabled = True
+    cfg.rules.column_types.rules = [ColumnTypeRuleEntry(name="id_int", pattern="_id$", data_type="int")]
+    (proj_a / "models" / "src.sql").write_text(
+        "MODEL (name db.src); SELECT CAST(1 AS VARCHAR) AS user_id;", encoding="utf-8"
+    )
+    (proj_a / "models" / "downstream.sql").write_text(
+        "MODEL (name db.downstream); WITH cte AS (SELECT user_id FROM db.src) SELECT * FROM cte;",
+        encoding="utf-8",
+    )
+
+    with (
+        patch("tff.sqlmesh.static_parser.is_sqlmesh_installed", return_value=False),
+        patch("tff.sqlmesh.runner.is_sqlmesh_installed", return_value=False),
+    ):
+        findings, _, _ = run_all_checks(project_root=[proj_a, proj_b], config=cfg)
+
+    a_checks = {(f.check, f.severity) for f in findings if f.model == "db.a"}
+    assert ("banselectstar", "warning") in a_checks
+    assert ("nopositionalgroupby", "error") in a_checks
+    assert ("nopositionalorderby", "error") in a_checks
+    assert not [f for f in findings if f.model == "db.b" and f.check == "banselectstar"]
+
+    orphan = _make_model(name="orphan", path="/outside/root/orphan.sql", dialect="duckdb")
+    grouped = _group_models_by_linter_config({"orphan": orphan}, None)
+    assert len(grouped) == 1 and not grouped[0][0].configured
+    assert any(f.model == "orphan" for f in _run_static_model_rules({"orphan": orphan}, cfg, None, None))
+    from tff.sqlmesh.runner import _load_root_linter_configs
+    multi_grouped = _group_models_by_linter_config({"orphan": orphan}, _load_root_linter_configs([proj_a, proj_b]))
+    assert len(multi_grouped) == 1 and multi_grouped[0][0].enabled is True
+
+    models_a = load_sqlmesh_models_static(proj_a)
+    assert models_a["db.downstream"].columns_to_types == {"user_id": "text"}
+    cfg_types = FitnessFunctionsConfig()
+    cfg_types.rules.column_types.enabled = True
+    cfg_types.rules.column_types.rules = [ColumnTypeRuleEntry(name="id_int", pattern="_id$", data_type="int")]
+    type_findings = _run_static_model_rules(models_a, cfg_types, None, None, checks=["column_types"])
+    assert any(f.check == "columntypes" and f.model == "db.downstream" for f in type_findings)
+
+
+def test_minimal_sqlmesh_example_static_parity() -> None:
+    from collections import Counter
+    from tff.sqlmesh.runner import run_all_checks
+
+    example_root = Path(__file__).resolve().parents[3] / "examples" / "minimal-sqlmesh-project"
+    with (
+        patch("tff.sqlmesh.static_parser.is_sqlmesh_installed", return_value=False),
+        patch("tff.sqlmesh.runner.is_sqlmesh_installed", return_value=False),
+        safe_mode_env(False),
+    ):
+        findings, checked, _ = run_all_checks(project_root=example_root)
+
+    assert checked == 6
+    assert len(findings) == 8
+    counts = Counter(f.check for f in findings)
+    assert counts == {
+        "banselectstar": 1,
+        "nomissingowner": 1,
+        "join_type_parity": 1,
+        "layer_integrity": 1,
+        "duplicate_ctes": 4,
+    }
+    assert any(
+        f.check == "join_type_parity" and f.model == "sqlmesh_example.marketing_type_violation"
+        for f in findings
+    )
