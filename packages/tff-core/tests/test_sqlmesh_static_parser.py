@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import importlib.util
 import sys
+import types
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
+from conftest import _make_model
 from tff.core.adapter import get_adapter
 from tff.core.config import FitnessFunctionsConfig, safe_mode_env
-from tff.core.exceptions import TffConfigError, TffDependencyError
+from tff.core.exceptions import TffConfigError, TffDependencyError, TffFileError
+from tff.sqlmesh.adapter import SQLMeshAdapter
 from tff.sqlmesh.static_parser import (
     _extract_query_ast_and_deps,
     _find_closing_paren,
@@ -298,3 +301,84 @@ def test_static_sqlmesh_adapter_and_runner_end_to_end(tmp_path: Path) -> None:
             proj_a, cfg, checks=["no_positional_group_by_or_order_by"], scoped_models={"catalog.analytics.mart_users"}
         )
         assert {f.check for f in comp_findings} == {"nopositionalgroupby", "nopositionalorderby"}
+
+
+@pytest.mark.parametrize("case", ["invalid_utf8", "missing", "directory"])
+def test_parse_single_model_file_normalizes_read_errors(tmp_path: Path, case: str) -> None:
+    if case == "invalid_utf8":
+        target = tmp_path / "bad.sql"
+        target.write_bytes(b"\xff\xfe\x00")
+    elif case == "missing":
+        target = tmp_path / "missing.sql"
+    else:
+        target = tmp_path / "dir.sql"
+        target.mkdir()
+
+    with pytest.raises(TffFileError) as exc_info:
+        _parse_single_model_file(target, "duckdb")
+
+    assert exc_info.value.operation == "read"
+    if case == "invalid_utf8":
+        assert isinstance(exc_info.value.original_error, UnicodeDecodeError)
+
+
+def test_load_sqlmesh_models_static_parallel_and_fallback(tmp_path: Path) -> None:
+    assert load_sqlmesh_models_static(tmp_path) == {}
+
+    proj = tmp_path / "proj"
+    models_dir = proj / "models"
+    models_dir.mkdir(parents=True)
+    (proj / "config.yaml").write_text("model_defaults:\n  dialect: duckdb\n", encoding="utf-8")
+    (models_dir / "m_0.sql").write_text("MODEL (name analytics.m_0); SELECT 1 AS id;", encoding="utf-8")
+    for i in range(1, 4):
+        (models_dir / f"m_{i}.sql").write_text(
+            f"MODEL (name analytics.m_{i}); SELECT id FROM ANALYTICS.M_0;", encoding="utf-8"
+        )
+
+    seq = load_sqlmesh_models_static(proj, max_workers=1)
+    par = load_sqlmesh_models_static(proj, max_workers=2, pool_threshold=2)
+    assert list(par.keys()) == list(seq.keys())
+    assert all(m.expression is not None for m in par.values())
+    assert par["analytics.m_1"].depends_on == seq["analytics.m_1"].depends_on == {"analytics.m_0"}
+
+    with patch("tff.sqlmesh.static_parser.ProcessPoolExecutor", side_effect=RuntimeError("pool unavailable")):
+        fallback = load_sqlmesh_models_static(proj, max_workers=2, pool_threshold=2)
+    assert set(fallback) == set(seq)
+
+    (models_dir / "z_corrupt.sql").write_bytes(b"\xff\xfe\x00")
+    with pytest.raises(TffFileError):
+        load_sqlmesh_models_static(proj, max_workers=2, pool_threshold=2)
+
+
+def test_sqlmesh_adapter_load_models_import_error_fallback_and_runtime(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    models_dir = tmp_path / "models"
+    models_dir.mkdir()
+    (tmp_path / "config.yaml").write_text("model_defaults:\n  dialect: duckdb\n", encoding="utf-8")
+    (models_dir / "stg_ok.sql").write_text("MODEL (name analytics.stg_ok); SELECT 1 AS id;", encoding="utf-8")
+
+    monkeypatch.setitem(sys.modules, "sqlmesh", types.ModuleType("sqlmesh"))
+    monkeypatch.setitem(sys.modules, "sqlmesh.core", None)
+    monkeypatch.setitem(sys.modules, "sqlmesh.core.context", None)
+    models = SQLMeshAdapter().load_models(tmp_path, dialect="duckdb")
+    assert "analytics.stg_ok" in models
+
+    import tff.sqlmesh.runner as runner_mod
+
+    ctx_mod = types.ModuleType("sqlmesh.core.context")
+    mock_ctx = MagicMock(return_value="ctx")
+    ctx_mod.Context = mock_ctx  # type: ignore[attr-defined]
+    loader_mod = types.ModuleType("tff.sqlmesh.loader")
+    loader_mod.FitnessLoader = object  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "sqlmesh.core", types.ModuleType("sqlmesh.core"))
+    monkeypatch.setitem(sys.modules, "sqlmesh.core.context", ctx_mod)
+    monkeypatch.setitem(sys.modules, "tff.sqlmesh.loader", loader_mod)
+    monkeypatch.setattr(
+        runner_mod, "map_sqlmesh_context_models", lambda _ctx: {"stub": _make_model(name="stub")}
+    )
+
+    with safe_mode_env(False):
+        loaded = SQLMeshAdapter().load_models(tmp_path)
+    assert set(loaded) == {"stub"}
+    mock_ctx.assert_called_once()
