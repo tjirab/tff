@@ -26,6 +26,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+import os
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -33,7 +34,7 @@ from rich.console import Console
 from rich.table import Table
 from rich.text import Text
 
-from tff.core.config import FitnessFunctionsConfig, HealthPenaltiesConfig
+from tff.core.config import SKIP_DIRS, FitnessFunctionsConfig, HealthPenaltiesConfig
 from tff.core.report import CHECK_LABELS, CONNASCENCE_CATEGORIES, LintFinding
 
 from tff.core.registry import normalize_check_name, registry
@@ -844,9 +845,22 @@ def calculate_domain_health(
             continue
         for base in ("models", "definitions", "assets"):
             base_dir = r / base
-            if base_dir.is_dir():
-                for p in base_dir.rglob("*"):
-                    if p.is_file() and p.suffix.lower() in (".sql", ".sqlx", ".py", ".r"):
+            if not base_dir.is_dir():
+                continue
+            valid_exts = (
+                (".sql", ".sqlx", ".py", ".r", ".asset.yml", ".asset.yaml")
+                if base == "assets"
+                else (".sql", ".sqlx", ".py", ".r")
+            )
+            for root, dirs, filenames in os.walk(base_dir):
+                dirs[:] = sorted(
+                    d for d in dirs if d not in SKIP_DIRS and not d.startswith(".")
+                )
+                for fname in filenames:
+                    if not fname.lower().endswith(valid_exts):
+                        continue
+                    p = Path(root) / fname
+                    if p.is_file():
                         rel = str(p.relative_to(r)).replace("\\", "/")
                         d_key = _domain_key(rel)
                         domain_models[d_key].add(rel)
