@@ -67,6 +67,22 @@ def get_max_workers(
     return max(1, min(cpu_count, 8))
 
 
+def get_process_pool_threshold(
+    pool_threshold: int | None = None,
+    default: int = 32,
+) -> int:
+    """Determine the minimum task count required to spawn a ProcessPoolExecutor."""
+    if pool_threshold is not None:
+        return max(1, int(pool_threshold))
+    env_thresh = os.environ.get("TFF_PROCESS_POOL_THRESHOLD")
+    if env_thresh:
+        try:
+            return max(1, int(env_thresh.strip()))
+        except ValueError:
+            pass
+    return default
+
+
 def _clean_sql_for_model(sql: str, provider: str | None = None) -> str:
     """Strip Jinja/Dataform/Bruin/SQLMesh syntax noise for AST parsing."""
     cleaned = re.sub(r"^MODEL\s*\(.*?\)\s*;", "", sql, flags=re.DOTALL | re.IGNORECASE).strip()
@@ -144,13 +160,7 @@ def precompute_model_asts(
         return
 
     workers = get_max_workers(config=config, override=max_workers)
-    threshold = 32 if pool_threshold is None else pool_threshold
-    env_thresh = os.environ.get("TFF_PROCESS_POOL_THRESHOLD")
-    if env_thresh and pool_threshold is None:
-        try:
-            threshold = max(1, int(env_thresh.strip()))
-        except ValueError:
-            pass
+    threshold = get_process_pool_threshold(pool_threshold)
 
     if workers <= 1 or len(tasks) < threshold:
         for task in tasks:
