@@ -291,6 +291,17 @@ def test_static_sqlmesh_adapter_and_runner_end_to_end(tmp_path: Path) -> None:
         )
         assert any(f.check == "banselectstar" for f in rule_findings)
 
+        scoped_findings, _, _ = adapter.run_checks(
+            proj_a, cfg, checks=["ban_select_star"], scoped_models={'"catalog"."analytics"."mart_users"'}
+        )
+        assert [(f.check, f.model) for f in scoped_findings] == [("banselectstar", "analytics.mart_users")]
+        assert adapter.run_checks(proj_a, cfg, checks=["ban_select_star"], scoped_models={"analytics.other"})[0] == []
+
+        comp_findings, _, _ = adapter.run_checks(
+            proj_a, cfg, checks=["no_positional_group_by_or_order_by"], scoped_models={"catalog.analytics.mart_users"}
+        )
+        assert {f.check for f in comp_findings} == {"nopositionalgroupby", "nopositionalorderby"}
+
 
 @pytest.mark.parametrize("case", ["invalid_utf8", "missing", "directory"])
 def test_parse_single_model_file_normalizes_read_errors(tmp_path: Path, case: str) -> None:
