@@ -11,19 +11,26 @@ from collections import deque
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal, Sequence
+from typing import TYPE_CHECKING, Any, Literal, Sequence
 
 import sqlglot
 import sqlglot.expressions as exp
 import yaml
 
-from tff.core.ast_cache import parse_sql_with_cache
+from tff.core.ast_cache import (
+    get_ast_cache_dir,
+    is_cache_enabled,
+    parse_sql_with_cache,
+)
 from tff.core.config import is_safe_mode
 from tff.core.exceptions import TffConfigError, TffDependencyError, TffError
 from tff.core.model import ColumnRepresentation, ModelRepresentation, read_file_safe
 from tff.core.parallel import get_max_workers, get_process_pool_threshold
 from tff.core.registry import normalize_check_name
 from tff.core.utils.jinja import clean_jinja_for_parsing
+
+if TYPE_CHECKING:
+    from tff.core.config import FitnessFunctionsConfig
 
 logger = logging.getLogger(__name__)
 
@@ -639,13 +646,21 @@ def _infer_query_column_types(
 def _extract_query_ast_and_deps(
     sql_body: str,
     dialect: str,
+    *,
+    cache_dir: Path | None = None,
+    cache_enabled: bool = True,
 ) -> tuple[exp.Expr | None, set[str], dict[str, str]]:
     """Parse SQL body into primary query AST, upstream table dependencies, and inferred types."""
     if not sql_body.strip():
         return None, set(), {}
 
     cleaned = clean_jinja_for_parsing(sql_body, provider="sqlmesh")
-    parsed_ast = parse_sql_with_cache(cleaned, dialect=dialect)
+    parsed_ast = parse_sql_with_cache(
+        cleaned,
+        dialect=dialect,
+        cache_dir=cache_dir,
+        enabled=cache_enabled,
+    )
     if parsed_ast is None or not isinstance(parsed_ast, exp.Query):
         try:
             statements = [s for s in sqlglot.parse(cleaned, read=dialect) if s is not None]
@@ -678,6 +693,9 @@ def _extract_query_ast_and_deps(
 def _parse_single_model_file(
     sql_file: Path,
     default_dialect: str,
+    *,
+    cache_dir: Path | None = None,
+    cache_enabled: bool = True,
 ) -> ModelRepresentation | None:
     """Parse one SQLMesh ``.sql`` model file statically into ``ModelRepresentation``."""
     raw_text = (
@@ -711,7 +729,12 @@ def _parse_single_model_file(
     tags = _parse_identifier_list(props["tags"]) if "tags" in props else []
     audits = _parse_audits(props["audits"]) if "audits" in props else []
 
-    parsed_ast, depends_on, inferred_cols = _extract_query_ast_and_deps(sql_body, dialect)
+    parsed_ast, depends_on, inferred_cols = _extract_query_ast_and_deps(
+        sql_body,
+        dialect,
+        cache_dir=cache_dir,
+        cache_enabled=cache_enabled,
+    )
     if "depends_on" in props:
         depends_on.update(_parse_identifier_list(props["depends_on"]))
 
@@ -840,24 +863,31 @@ def _propagate_column_types(models: dict[str, ModelRepresentation]) -> None:
 
 
 def _parse_single_model_file_task(
-    task: tuple[Path, str],
+    task: tuple[Path, str, str | None, bool],
 ) -> ModelRepresentation | None:
     """Top-level worker entry point for parallel static SQLMesh model parsing."""
-    sql_file, default_dialect = task
-    return _parse_single_model_file(sql_file, default_dialect=default_dialect)
+    sql_file, default_dialect, cache_dir_str, cache_enabled = task
+    cache_dir = Path(cache_dir_str) if cache_dir_str else None
+    return _parse_single_model_file(
+        sql_file,
+        default_dialect=default_dialect,
+        cache_dir=cache_dir,
+        cache_enabled=cache_enabled,
+    )
 
 
 def _parse_model_tasks(
-    tasks: Sequence[tuple[Path, str]],
+    tasks: Sequence[tuple[Path, str, str | None, bool]],
     *,
+    config: FitnessFunctionsConfig | None = None,
     max_workers: int | None = None,
     pool_threshold: int | None = None,
 ) -> list[ModelRepresentation]:
-    """Parse collected ``(sql_file, dialect)`` tasks sequentially or via a process pool."""
+    """Parse collected ``(sql_file, dialect, cache_dir, cache_enabled)`` tasks sequentially or via a process pool."""
     if not tasks:
         return []
 
-    workers = get_max_workers(override=max_workers)
+    workers = get_max_workers(config=config, override=max_workers)
     threshold = get_process_pool_threshold(pool_threshold)
 
     if workers <= 1 or len(tasks) < threshold:
@@ -891,14 +921,30 @@ def load_sqlmesh_models_static(
     project_root: Path | Sequence[Path],
     dialect: str | None = None,
     *,
+    config: FitnessFunctionsConfig | None = None,
     max_workers: int | None = None,
     pool_threshold: int | None = None,
+    cache_dir: Path | str | None = None,
 ) -> dict[str, ModelRepresentation]:
     """Load declarative SQLMesh models via static YAML + SQLGlot parsing."""
     roots = [project_root] if isinstance(project_root, Path) else list(project_root)
     assert_static_sqlmesh_supported(roots)
 
-    tasks: list[tuple[Path, str]] = []
+    primary_root = roots[0] if roots else None
+    cache_enabled = is_cache_enabled(config)
+    custom_cache = (
+        cache_dir
+        if cache_dir is not None
+        else (getattr(config, "cache_dir", None) if config else None)
+    )
+    resolved_cache_dir = (
+        get_ast_cache_dir(primary_root, custom_dir=custom_cache)
+        if cache_enabled
+        else None
+    )
+    cache_dir_str = str(resolved_cache_dir) if resolved_cache_dir is not None else None
+
+    tasks: list[tuple[Path, str, str | None, bool]] = []
     for root in roots:
         yaml_cfg = _load_sqlmesh_yaml_config(root)
         defaults = yaml_cfg.get("model_defaults")
@@ -915,12 +961,13 @@ def load_sqlmesh_models_static(
         for sql_file in sorted(models_dir.rglob("*.sql")):
             if _is_path_ignored(sql_file, resolved_root, ignore_patterns):
                 continue
-            tasks.append((sql_file, resolved_dialect))
+            tasks.append((sql_file, resolved_dialect, cache_dir_str, cache_enabled))
 
     models = {
         rep.name: rep
         for rep in _parse_model_tasks(
             tasks,
+            config=config,
             max_workers=max_workers,
             pool_threshold=pool_threshold,
         )

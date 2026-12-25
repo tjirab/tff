@@ -452,7 +452,12 @@ def run_all_checks(
                         loader=FitnessLoader,
                     )
                 else:
-                    models = load_sqlmesh_models_static(roots, dialect=dialect)
+                    models = load_sqlmesh_models_static(
+                        roots,
+                        dialect=dialect,
+                        config=config,
+                        max_workers=config.workers,
+                    )
                     used_static_fallback = True
 
         mapped_models = (
@@ -511,7 +516,12 @@ def run_all_checks(
                         loader=FitnessLoader,
                     )
                 elif models is None:
-                    models = load_sqlmesh_models_static(roots, dialect=dialect)
+                    models = load_sqlmesh_models_static(
+                        roots,
+                        dialect=dialect,
+                        config=config,
+                        max_workers=config.workers,
+                    )
 
         mapped_models = (
             models
