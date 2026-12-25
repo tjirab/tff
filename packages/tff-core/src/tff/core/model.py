@@ -178,6 +178,7 @@ class ModelRepresentation:
     expression: sqlglot.expressions.Expr | None = field(default=None, repr=False, compare=False)
     tags: list[str] = field(default_factory=list)
     meta: dict[str, Any] = field(default_factory=dict)
+    ignored_rules: set[str] = field(default_factory=set)
     provider: str | None = None
     _ast_parse_attempted: bool = field(default=False, repr=False, compare=False)
     _raw_ast: sqlglot.expressions.Expr | None = field(default=None, repr=False, compare=False)

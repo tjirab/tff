@@ -828,3 +828,151 @@ def test_run_all_checks_static_writes_cache_to_config_cache_dir(
 
     assert list((proj / ".runner_cache" / "ast").rglob("*.ast"))
     assert not (unrelated_cwd / ".tff_cache").exists()
+
+
+@pytest.mark.parametrize(
+    "prop,expected",
+    [
+        (", ignored_rules (banselectstar, no_subqueries)", {"banselectstar", "nosubqueries"}),
+        (", ignored_rules [BanSelectStar, 'no_missing_owner']", {"banselectstar", "nomissingowner"}),
+        (", ignored_rules all", {"all"}),
+        (", ignored_rules ()", set()),
+        ("", set()),
+    ],
+)
+def test_parse_single_model_file_ignored_rules(tmp_path: Path, prop: str, expected: set[str]) -> None:
+    sql_file = tmp_path / "m.sql"
+    sql_file.write_text(f"MODEL (name db.m{prop}); SELECT 1 AS id;", encoding="utf-8")
+    rep = _parse_single_model_file(sql_file, "duckdb")
+    assert rep is not None and rep.ignored_rules == expected
+
+
+@pytest.mark.parametrize(
+    "linter_yaml,checks,sev_override,single_ignored,expected",
+    [
+        (
+            "enabled: true\n  rules: [nomissingowner]\n  warn_rules: [banselectstar]\n  ignored_rules: [nosubqueries]",
+            None,
+            None,
+            False,
+            [
+                ("banselectstar", "warning", "db.m_plain"),
+                ("nomissingowner", "error", "db.m_ignore_star"),
+                ("nomissingowner", "error", "db.m_plain"),
+            ],
+        ),
+        (
+            "enabled: true\n  rules: [nomissingowner]\n  warn_rules: [banselectstar]\n  ignored_rules: [nosubqueries]",
+            ["ban_select_star"],
+            None,
+            False,
+            [("banselectstar", "warning", "db.m_plain")],
+        ),
+        (
+            "enabled: true\n  rules: [nomissingowner]\n  warn_rules: [banselectstar]\n  ignored_rules: [nosubqueries]",
+            ["no_missing_owner"],
+            None,
+            False,
+            [
+                ("nomissingowner", "error", "db.m_ignore_star"),
+                ("nomissingowner", "error", "db.m_plain"),
+            ],
+        ),
+        (
+            "enabled: true\n  rules: [nomissingowner]\n  warn_rules: [banselectstar]\n  ignored_rules: [nosubqueries]",
+            ["no_subqueries"],
+            None,
+            False,
+            [],
+        ),
+        (
+            "enabled: true\n  rules: [nomissingowner]\n  warn_rules: [banselectstar]\n  ignored_rules: [nosubqueries]",
+            ["sql_complexity"],
+            None,
+            False,
+            [],
+        ),
+        (
+            "enabled: true\n  rules: [nomissingowner]\n  warn_rules: [banselectstar]\n  ignored_rules: [nosubqueries]",
+            ["ban_select_star"],
+            "error",
+            False,
+            [("banselectstar", "error", "db.m_plain")],
+        ),
+        (
+            "enabled: false\n  rules: [banselectstar]",
+            ["ban_select_star"],
+            None,
+            False,
+            [],
+        ),
+        (
+            "enabled: true\n  rules: [banselectstar]",
+            ["ban_select_star"],
+            None,
+            True,
+            [],
+        ),
+    ],
+)
+def test_static_vs_runtime_parity_explicit_checks_and_ignored_rules(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    linter_yaml: str,
+    checks: list[str] | None,
+    sev_override: str | None,
+    single_ignored: bool,
+    expected: list[tuple[str, str, str]],
+) -> None:
+    from tff.sqlmesh.runner import run_all_checks
+
+    monkeypatch.setattr("sqlmesh.core.constants.SQLMESH_PATH", tmp_path / ".sqlmesh")
+    proj = tmp_path / "proj"
+    models_dir = proj / "models"
+    models_dir.mkdir(parents=True)
+    (proj / "config.yaml").write_text(
+        "gateways:\n  local:\n    connection:\n      type: duckdb\n"
+        f"model_defaults:\n  dialect: duckdb\nlinter:\n  {linter_yaml}\n",
+        encoding="utf-8",
+    )
+    if single_ignored:
+        (models_dir / "m_only.sql").write_text(
+            "MODEL (name db.m_only, ignored_rules (banselectstar)); SELECT * FROM (SELECT 1 AS id);",
+            encoding="utf-8",
+        )
+    else:
+        (models_dir / "m_plain.sql").write_text(
+            "MODEL (name db.m_plain); SELECT * FROM (SELECT 1 AS id);", encoding="utf-8"
+        )
+        (models_dir / "m_ignore_star.sql").write_text(
+            "MODEL (name db.m_ignore_star, ignored_rules (banselectstar)); SELECT * FROM (SELECT 1 AS id);",
+            encoding="utf-8",
+        )
+        (models_dir / "m_ignore_all.sql").write_text(
+            "MODEL (name db.m_ignore_all, ignored_rules all); SELECT * FROM (SELECT 1 AS id);",
+            encoding="utf-8",
+        )
+
+    cfg = FitnessFunctionsConfig()
+    cfg.rules.ban_select_star.enabled = True
+    cfg.rules.no_subqueries.enabled = True
+    cfg.rules.metadata.enabled = True
+    if sev_override is not None:
+        cfg.rules.ban_select_star.severity = sev_override
+
+    def _summarize(findings: list[object]) -> list[tuple[str, str, str]]:
+        return sorted(
+            (f.check, f.severity, f.model)  # type: ignore[attr-defined]
+            for f in findings
+            if f.check in {"banselectstar", "nomissingowner", "nosubqueries", "sqlcomplexity"}  # type: ignore[attr-defined]
+        )
+
+    runtime_findings, _, _ = run_all_checks(project_root=proj, config=cfg, checks=checks)
+    with (
+        patch("tff.sqlmesh.static_parser.is_sqlmesh_installed", return_value=False),
+        patch("tff.sqlmesh.runner.is_sqlmesh_installed", return_value=False),
+    ):
+        static_findings, _, _ = run_all_checks(project_root=proj, config=cfg, checks=checks)
+
+    assert _summarize(runtime_findings) == expected
+    assert _summarize(static_findings) == expected
