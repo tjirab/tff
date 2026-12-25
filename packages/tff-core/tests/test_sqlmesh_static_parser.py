@@ -21,6 +21,8 @@ from tff.sqlmesh.static_parser import (
     _infer_query_column_types,
     _is_path_ignored,
     _load_sqlmesh_yaml_config,
+    _lookup_upstream_schema,
+    _normalize_dependency_references,
     _parse_audits,
     _parse_column_descriptions_prop,
     _parse_columns_prop,
@@ -588,6 +590,65 @@ def test_propagate_column_types_excludes_unknown_sentinel(tmp_path: Path) -> Non
     )
     _propagate_column_types({"up": up, "down": down})
     assert down.columns_to_types == {"id": "int", "lit_fallback": "int", "col_fallback": "int"}
+
+
+@pytest.mark.parametrize(
+    "table_sql,expected",
+    [
+        ("cat.staging.users", {"id": "int"}),
+        ("staging.users", {"id": "int"}),
+        ("users", {"id": "int"}),
+        ("raw.users", {}),
+        ("other.raw.users", {}),
+    ],
+)
+def test_lookup_upstream_schema_isolation(table_sql: str, expected: dict[str, str]) -> None:
+    import sqlglot
+    from sqlglot import exp
+
+    upstream = {"cat.staging.users": {"id": "int"}, "staging.users": {"id": "int"}, "users": {"id": "int"}}
+    tbl = sqlglot.parse_one(f"SELECT * FROM {table_sql}", read="duckdb").find(exp.Table)
+    assert tbl is not None
+    assert _lookup_upstream_schema(tbl, upstream) == expected
+
+
+@pytest.mark.parametrize(
+    "model_keys,raw_deps,expected_deps",
+    [
+        (["cat.db.src"], {"DB.SRC"}, {"cat.db.src"}),
+        (['"cat"."db"."src"'], {'"db"."src"'}, {'"cat"."db"."src"'}),
+        (["cat1.db.src", "cat2.db.src"], {"db.src"}, {"db.src"}),
+        (["db.src", "cat.db.src"], {"db.src"}, {"db.src"}),
+        (["cat.db.src"], {"raw.other"}, {"raw.other"}),
+    ],
+)
+def test_normalize_dependency_references_multipart(
+    model_keys: list[str], raw_deps: set[str], expected_deps: set[str]
+) -> None:
+    models = {k: _make_model(name=k, dialect="duckdb") for k in model_keys}
+    models["downstream"] = _make_model(name="downstream", dialect="duckdb", depends_on=set(raw_deps))
+    _normalize_dependency_references(models)
+    assert models["downstream"].depends_on == expected_deps
+
+
+def test_static_load_3part_to_2part_topological_and_cross_schema(tmp_path: Path) -> None:
+    models_dir = tmp_path / "models"
+    models_dir.mkdir()
+    (tmp_path / "config.yaml").write_text("model_defaults:\n  dialect: duckdb\n", encoding="utf-8")
+    (models_dir / "a_downstream.sql").write_text(
+        "MODEL (name analytics.a_downstream);\n"
+        "SELECT u.id, r.id AS ext_id, COALESCE(u.note, 1) AS fallback_int "
+        "FROM db.src u LEFT JOIN raw.src r ON u.id = r.id;\n",
+        encoding="utf-8",
+    )
+    (models_dir / "z_upstream.sql").write_text(
+        "MODEL (name cat.db.src, column_descriptions (note = 'untyped note'));\n"
+        "SELECT CAST(1 AS BIGINT) AS id, note FROM raw.seed;\n",
+        encoding="utf-8",
+    )
+    models = load_sqlmesh_models_static(tmp_path)
+    assert models["analytics.a_downstream"].depends_on == {"cat.db.src", "raw.src"}
+    assert models["analytics.a_downstream"].columns_to_types == {"id": "bigint", "fallback_int": "int"}
 
 
 @pytest.mark.parametrize("set_op", ["UNION", "UNION ALL", "EXCEPT", "INTERSECT"])
