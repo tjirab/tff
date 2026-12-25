@@ -553,27 +553,61 @@ def _infer_expr_type(
 
 
 def _copy_star_columns(
-    target: dict[str, str],
+    target: list[tuple[str | None, str | None]],
     src_schema: dict[str, str],
     except_cols: set[str],
 ) -> None:
-    """Copy non-excluded column types from ``src_schema`` into ``target`` without overwriting."""
+    """Append non-excluded column types from ``src_schema`` into ``target`` without duplicating existing typed names."""
+    existing = {name for name, dtype in target if name and dtype}
     for col_name, dtype in src_schema.items():
-        if col_name not in except_cols:
-            target.setdefault(col_name, dtype)
+        if col_name not in except_cols and col_name not in existing:
+            target.append((col_name, dtype))
+            existing.add(col_name)
 
 
-def _infer_query_column_types(
+def _merge_set_operation_columns(
+    left_cols: list[tuple[str | None, str | None]],
+    right_cols: list[tuple[str | None, str | None]],
+    *,
+    by_name: bool,
+) -> list[tuple[str | None, str | None]]:
+    """Merge inferred column schemas for a SQL set operation, preserving left-branch column names."""
+    if not right_cols:
+        return left_cols
+
+    if by_name:
+        right_by_name = {name: dtype for name, dtype in right_cols if name and dtype}
+        merged = [
+            (name, dtype or (right_by_name.get(name) if name else None))
+            for name, dtype in left_cols
+        ]
+        left_names = {name for name, _ in left_cols if name}
+        for name, dtype in right_cols:
+            if name and name not in left_names:
+                merged.append((name, dtype))
+                left_names.add(name)
+        return merged
+
+    if len(left_cols) != len(right_cols):
+        return left_cols
+
+    return [
+        (name, dtype or right_dtype)
+        for (name, dtype), (_, right_dtype) in zip(left_cols, right_cols, strict=True)
+    ]
+
+
+def _infer_query_columns(
     query: exp.Query,
     upstream_schemas: dict[str, dict[str, str]],
     cte_schemas: dict[str, dict[str, str]] | None = None,
-) -> dict[str, str]:
-    """Propagate inferred column types across CTEs, subqueries, set operations, ``SELECT *``, and upstream models."""
+) -> list[tuple[str | None, str | None]]:
+    """Propagate ordered inferred ``(name, type)`` columns across CTEs, subqueries, set operations, and ``SELECT *``."""
     if isinstance(query, exp.Subquery):
         return (
-            _infer_query_column_types(query.this, upstream_schemas, cte_schemas)
+            _infer_query_columns(query.this, upstream_schemas, cte_schemas)
             if isinstance(query.this, exp.Query)
-            else {}
+            else []
         )
 
     local_ctes = dict(cte_schemas or {})
@@ -586,10 +620,20 @@ def _infer_query_column_types(
                 )
 
     if isinstance(query, exp.SetOperation):
-        return (
-            _infer_query_column_types(query.this, upstream_schemas, local_ctes)
+        left_cols = (
+            _infer_query_columns(query.this, upstream_schemas, local_ctes)
             if isinstance(query.this, exp.Query)
-            else {}
+            else []
+        )
+        right_cols = (
+            _infer_query_columns(query.expression, upstream_schemas, local_ctes)
+            if isinstance(query.expression, exp.Query)
+            else []
+        )
+        return _merge_set_operation_columns(
+            left_cols,
+            right_cols,
+            by_name=bool(query.args.get("by_name")),
         )
 
     sources: list[exp.Expr] = []
@@ -614,7 +658,7 @@ def _infer_query_column_types(
             else:
                 source_schemas[alias] = _lookup_upstream_schema(src, upstream_schemas)
 
-    inferred: dict[str, str] = {}
+    inferred: list[tuple[str | None, str | None]] = []
     for sel in query.selects:
         if isinstance(sel, exp.Star):
             except_cols = {
@@ -633,14 +677,24 @@ def _infer_query_column_types(
                 except_cols,
             )
             continue
-        col_name = sel.alias_or_name
-        if not col_name or col_name == "*":
-            continue
-        inferred_type = _infer_expr_type(sel, source_schemas)
-        if inferred_type:
-            inferred[col_name.lower()] = inferred_type
+        raw_name = sel.alias_or_name
+        col_name = raw_name.lower() if raw_name and raw_name != "*" else None
+        inferred.append((col_name, _infer_expr_type(sel, source_schemas)))
 
     return inferred
+
+
+def _infer_query_column_types(
+    query: exp.Query,
+    upstream_schemas: dict[str, dict[str, str]],
+    cte_schemas: dict[str, dict[str, str]] | None = None,
+) -> dict[str, str]:
+    """Propagate inferred column types across CTEs, subqueries, set operations, ``SELECT *``, and upstream models."""
+    return {
+        col_name: dtype
+        for col_name, dtype in _infer_query_columns(query, upstream_schemas, cte_schemas)
+        if col_name and dtype
+    }
 
 
 def _extract_query_ast_and_deps(

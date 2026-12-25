@@ -605,6 +605,50 @@ def test_infer_query_column_types_set_operations_with_cte(set_op: str) -> None:
     }
 
 
+@pytest.mark.parametrize(
+    "sql,expected",
+    [
+        ("SELECT NULL AS id, 'x' AS label UNION SELECT 1 AS other_id, 'y' AS label", {"id": "int", "label": "varchar"}),
+        ("SELECT NULL AS id, 'x' AS label UNION ALL SELECT 1 AS other_id, 'y' AS label", {"id": "int", "label": "varchar"}),
+        ("SELECT NULL AS id, 'x' AS label EXCEPT SELECT 1 AS other_id, 'y' AS label", {"id": "int", "label": "varchar"}),
+        ("SELECT NULL AS id, 'x' AS label INTERSECT SELECT 1 AS other_id, 'y' AS label", {"id": "int", "label": "varchar"}),
+        (
+            "SELECT u.unknown_col, CASE WHEN true THEN 1 END AS flag FROM raw.unknown u "
+            "UNION ALL SELECT 1 AS id, true AS ok",
+            {"unknown_col": "int", "flag": "boolean"},
+        ),
+        ("SELECT NULL AS a, NULL AS b UNION ALL SELECT NULL AS x, 'hello' AS y", {"b": "varchar"}),
+        ("SELECT 1 AS id, 'x' AS label UNION ALL SELECT 'str' AS id, 2 AS label", {"id": "int", "label": "varchar"}),
+        (
+            "SELECT NULL AS id, NULL AS label UNION ALL SELECT NULL AS id, NULL AS label "
+            "UNION ALL SELECT 1 AS id, 'z' AS label",
+            {"id": "int", "label": "varchar"},
+        ),
+        (
+            "WITH c AS (SELECT 1 AS id) "
+            "SELECT NULL AS id, 'x' AS label UNION ALL SELECT id, 'y' AS label FROM c",
+            {"id": "int", "label": "varchar"},
+        ),
+        ("SELECT NULL AS id, 'x' AS label UNION BY NAME SELECT 'y' AS label, 1 AS id, 2.5 AS extra", {"id": "int", "label": "varchar", "extra": "double"}),
+        ("SELECT NULL AS id, 'x' AS label UNION ALL BY NAME SELECT 'y' AS label, 1 AS id, 2.5 AS extra", {"id": "int", "label": "varchar", "extra": "double"}),
+        ("SELECT NULL AS id, 'x' AS label UNION ALL VALUES (1, 'y')", {"label": "varchar"}),
+        ("SELECT *, NULL AS extra FROM raw.unknown UNION ALL SELECT 1 AS id, 'y' AS label, 2.5 AS extra", {}),
+        (
+            "WITH u AS (SELECT NULL AS id, 'x' AS label UNION ALL SELECT 1 AS id, 'y' AS label) "
+            "SELECT * FROM u",
+            {"id": "int", "label": "varchar"},
+        ),
+    ],
+)
+def test_infer_query_column_types_set_op_right_branch_fallback(
+    sql: str, expected: dict[str, str]
+) -> None:
+    import sqlglot
+
+    query = sqlglot.parse_one(sql, read="duckdb")
+    assert _infer_query_column_types(query, {}) == expected
+
+
 def test_static_runner_linter_config_and_multi_root(tmp_path: Path) -> None:
     from tff.sqlmesh.runner import _group_models_by_linter_config, _run_static_model_rules, run_all_checks
 
