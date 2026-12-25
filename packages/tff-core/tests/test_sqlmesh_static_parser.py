@@ -538,6 +538,54 @@ def test_column_type_propagation_and_cycles() -> None:
     assert b.columns_to_types == {"id": "varchar", "note": "varchar", "extra": "int"}
 
 
+def test_propagate_column_types_excludes_unknown_sentinel(tmp_path: Path) -> None:
+    import sqlglot
+
+    models_dir = tmp_path / "models"
+    models_dir.mkdir()
+    (tmp_path / "config.yaml").write_text("model_defaults:\n  dialect: duckdb\n", encoding="utf-8")
+    (models_dir / "upstream.sql").write_text(
+        "MODEL (\n"
+        "  name db.upstream,\n"
+        "  column_descriptions (described_col = 'Described only')\n"
+        ");\n"
+        "SELECT 1 AS id, described_col FROM raw.src;\n",
+        encoding="utf-8",
+    )
+    (models_dir / "downstream_coalesce.sql").write_text(
+        "MODEL (name db.downstream_coalesce);\n"
+        "SELECT COALESCE(a.described_col, 1) AS fallback_col, a.id FROM db.upstream AS a;\n",
+        encoding="utf-8",
+    )
+    (models_dir / "downstream_star.sql").write_text(
+        "MODEL (name db.downstream_star);\n"
+        "SELECT * FROM db.upstream;\n",
+        encoding="utf-8",
+    )
+
+    models = load_sqlmesh_models_static(tmp_path)
+    assert models["db.upstream"].columns_to_types == {"id": "int", "described_col": "unknown"}
+    assert models["db.downstream_coalesce"].columns_to_types == {"fallback_col": "int", "id": "int"}
+    assert models["db.downstream_star"].columns_to_types == {"id": "int"}
+    assert "described_col" not in models["db.downstream_star"].columns
+
+    up = _make_model(
+        name="up",
+        dialect="duckdb",
+        depends_on=set(),
+        columns_to_types={"id": "int", "upper_unk": "UNKNOWN", "empty_type": ""},
+    )
+    down = _make_model(
+        name="down",
+        dialect="duckdb",
+        depends_on={"up"},
+        columns_to_types={},
+        expression=sqlglot.parse_one("SELECT * FROM up", read="duckdb"),
+    )
+    _propagate_column_types({"up": up, "down": down})
+    assert down.columns_to_types == {"id": "int"}
+
+
 def test_static_runner_linter_config_and_multi_root(tmp_path: Path) -> None:
     from tff.sqlmesh.runner import _group_models_by_linter_config, _run_static_model_rules, run_all_checks
 

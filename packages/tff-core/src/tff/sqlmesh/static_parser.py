@@ -831,7 +831,11 @@ def _propagate_column_types(models: dict[str, ModelRepresentation]) -> None:
         _register_upstream_schema(
             upstream_schemas,
             model_name,
-            {k.lower(): v for k, v in model.columns_to_types.items()},
+            {
+                k.lower(): v
+                for k, v in model.columns_to_types.items()
+                if v and v.lower() != "unknown"
+            },
         )
 
 
