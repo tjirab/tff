@@ -538,6 +538,58 @@ def test_column_type_propagation_and_cycles() -> None:
     assert b.columns_to_types == {"id": "varchar", "note": "varchar", "extra": "int"}
 
 
+def test_propagate_column_types_excludes_unknown_sentinel(tmp_path: Path) -> None:
+    import sqlglot
+
+    models_dir = tmp_path / "models"
+    models_dir.mkdir()
+    (tmp_path / "config.yaml").write_text("model_defaults:\n  dialect: duckdb\n", encoding="utf-8")
+    (models_dir / "upstream.sql").write_text(
+        "MODEL (\n"
+        "  name db.upstream,\n"
+        "  column_descriptions (described_col = 'Described only')\n"
+        ");\n"
+        "SELECT 1 AS id, described_col FROM raw.src;\n",
+        encoding="utf-8",
+    )
+    (models_dir / "downstream_coalesce.sql").write_text(
+        "MODEL (name db.downstream_coalesce);\n"
+        "SELECT COALESCE(a.described_col, a.id) AS col_fallback, a.id FROM db.upstream AS a;\n",
+        encoding="utf-8",
+    )
+    (models_dir / "downstream_star.sql").write_text(
+        "MODEL (name db.downstream_star);\n"
+        "SELECT * FROM db.upstream;\n",
+        encoding="utf-8",
+    )
+
+    models = load_sqlmesh_models_static(tmp_path)
+    assert models["db.upstream"].columns_to_types == {"id": "int", "described_col": "unknown"}
+    assert models["db.downstream_coalesce"].columns_to_types == {"col_fallback": "int", "id": "int"}
+    assert models["db.downstream_star"].columns_to_types == {"id": "int"}
+    assert "described_col" not in models["db.downstream_star"].columns
+
+    up = _make_model(
+        name="up",
+        dialect="duckdb",
+        depends_on=set(),
+        columns_to_types={"id": "int", "upper_unk": "UNKNOWN", "empty_type": ""},
+    )
+    down = _make_model(
+        name="down",
+        dialect="duckdb",
+        depends_on={"up"},
+        columns_to_types={},
+        expression=sqlglot.parse_one(
+            "SELECT *, COALESCE(up.upper_unk, 1) AS lit_fallback, "
+            "COALESCE(up.empty_type, up.id) AS col_fallback FROM up",
+            read="duckdb",
+        ),
+    )
+    _propagate_column_types({"up": up, "down": down})
+    assert down.columns_to_types == {"id": "int", "lit_fallback": "int", "col_fallback": "int"}
+
+
 @pytest.mark.parametrize("set_op", ["UNION", "UNION ALL", "EXCEPT", "INTERSECT"])
 def test_infer_query_column_types_set_operations_with_cte(set_op: str) -> None:
     import sqlglot
