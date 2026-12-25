@@ -506,7 +506,7 @@ def _lookup_upstream_schema(
         candidates.append(f"{cat}.{db}.{name}")
     if db:
         candidates.append(f"{db}.{name}")
-    if name:
+    elif name:
         candidates.append(name)
     for candidate in candidates:
         if candidate in upstream_schemas:
@@ -835,11 +835,31 @@ def _parse_single_model_file(
 
 def _normalize_dependency_references(models: dict[str, ModelRepresentation]) -> None:
     """Resolve model ``depends_on`` references to canonical loaded model keys when unambiguous."""
-    lower_to_key = {k.lower(): k for k in models}
+    lower_to_key: dict[str, str] = {}
+    two_part_matches: dict[str, list[str]] = {}
+    for key in models:
+        clean = key.replace('"', "").lower()
+        lower_to_key[clean] = key
+        parts = clean.split(".")
+        if len(parts) > 2:
+            two_part_matches.setdefault(".".join(parts[-2:]), []).append(key)
+
+    unique_two_part = {
+        alias: keys[0]
+        for alias, keys in two_part_matches.items()
+        if len(keys) == 1
+    }
+
     for model in models.values():
         resolved: set[str] = set()
         for dep in model.depends_on:
-            resolved.add(lower_to_key.get(dep.lower(), dep))
+            clean_dep = dep.replace('"', "").lower()
+            if clean_dep in lower_to_key:
+                resolved.add(lower_to_key[clean_dep])
+            elif clean_dep in unique_two_part:
+                resolved.add(unique_two_part[clean_dep])
+            else:
+                resolved.add(dep)
         model.depends_on = resolved
 
 
