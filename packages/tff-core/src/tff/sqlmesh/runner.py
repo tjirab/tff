@@ -100,9 +100,12 @@ def collect_sqlmesh_findings(
 
             rule_name = violation.rule.name
             c_def = registry.get(rule_name)
+            configured_severity = (
+                c_def.get_configured_severity(config) if c_def and config else None
+            )
             rule_severity = (
-                c_def.get_severity(config)
-                if c_def and config
+                configured_severity
+                if configured_severity is not None
                 else violation.violation_type
             )
 
@@ -114,14 +117,11 @@ def collect_sqlmesh_findings(
             if is_sql_complexity:
                 from tff.core.rules.sql_complexity import split_complexity_message
 
-                severity_override = (
-                    c_def.get_configured_severity(config) if c_def and config else None
-                )
                 parsed_parts = split_complexity_message(
                     message,
                     base_severity=rule_severity,
                     model_name=model_label,
-                    severity_override=severity_override,
+                    severity_override=configured_severity,
                 )
             else:
                 base_sev: Severity = "warning" if rule_severity == "warning" else "error"
@@ -326,10 +326,29 @@ def map_sqlmesh_context_models(context: Context) -> dict[str, ModelRepresentatio
 
 def _rule_candidate_names(rule_def: CheckDefinition) -> list[str]:
     """Return all SQLMesh rule names/aliases matching ``rule_def``."""
-    names = [rule_def.id, rule_def.finding_id, *rule_def.aliases]
+    raw_names = [rule_def.id, rule_def.finding_id, *rule_def.aliases]
+    names = [n for n in raw_names if isinstance(n, str) and n]
     if rule_def.id in ("no_positional_group_by", "no_positional_order_by"):
         names.append("nopositionalgroupbyororderby")
     return names
+
+
+def _filter_models_ignoring_rule(
+    models: dict[str, ModelRepresentation],
+    candidate_names: Sequence[str],
+) -> dict[str, ModelRepresentation]:
+    """Exclude models whose per-model ``ignored_rules`` suppress any name in ``candidate_names``."""
+    if not any(m.ignored_rules for m in models.values()):
+        return models
+    norm_candidates = {normalize_check_name(n) for n in candidate_names if n}
+    return {
+        model_name: model
+        for model_name, model in models.items()
+        if not (
+            (norm_ignored := {normalize_check_name(r) for r in model.ignored_rules if r})
+            and ("all" in norm_ignored or bool(norm_candidates & norm_ignored))
+        )
+    }
 
 
 def _load_root_linter_configs(
@@ -378,39 +397,47 @@ def _run_static_model_rules(
 ) -> list[LintFinding]:
     """Run core model rules directly on mapped models without SQLMesh Linter."""
     rule_findings: list[LintFinding] = []
-    if checks is None or any(normalize_check_name(c) in ("sqlmesh", "rules") for c in checks):
-        for linter_cfg, subset_models in _group_models_by_linter_config(
-            mapped_models, root_linter_configs
-        ):
-            if linter_cfg.configured and not linter_cfg.enabled:
-                continue
-            for rule_def in registry.model_rules():
-                if not rule_def.is_enabled(config, provider="sqlmesh"):
-                    continue
-                mode = linter_cfg.rule_mode(_rule_candidate_names(rule_def))
-                if mode == "skip":
-                    continue
-                res = rule_def.run(
-                    subset_models,
-                    config,
-                    scoped_models=scoped_models,
-                    chunk_size=chunk_size,
-                )
-                if mode == "warning" and rule_def.get_configured_severity(config) is None:
-                    res = apply_severity_override(res, "warning")
-                rule_findings.extend(res)
-        return rule_findings
+    is_broad = checks is None or any(
+        normalize_check_name(c) in ("sqlmesh", "rules") for c in checks
+    )
+    target_rules = (
+        [
+            rule_def
+            for rule_def in registry.model_rules()
+            if rule_def.is_enabled(config, provider="sqlmesh")
+        ]
+        if is_broad
+        else [
+            c_def
+            for c_def in registry.resolve_checks(checks, config, provider="sqlmesh")
+            if c_def.scope == "model"
+        ]
+    )
 
-    for c_def in registry.resolve_checks(checks, config, provider="sqlmesh"):
-        if c_def.scope == "model":
-            rule_findings.extend(
-                c_def.run(
-                    mapped_models,
-                    config,
-                    scoped_models=scoped_models,
-                    chunk_size=chunk_size,
-                )
+    for linter_cfg, subset_models in _group_models_by_linter_config(
+        mapped_models, root_linter_configs
+    ):
+        if linter_cfg.configured and not linter_cfg.enabled:
+            continue
+        for rule_def in target_rules:
+            candidate_names = _rule_candidate_names(rule_def)
+            mode = linter_cfg.rule_mode(candidate_names)
+            if mode == "skip":
+                continue
+            eligible_models = _filter_models_ignoring_rule(
+                subset_models, candidate_names
             )
+            if not eligible_models:
+                continue
+            res = rule_def.run(
+                eligible_models,
+                config,
+                scoped_models=scoped_models,
+                chunk_size=chunk_size,
+            )
+            if mode == "warning" and rule_def.get_configured_severity(config) is None:
+                res = apply_severity_override(res, "warning")
+            rule_findings.extend(res)
     return rule_findings
 
 

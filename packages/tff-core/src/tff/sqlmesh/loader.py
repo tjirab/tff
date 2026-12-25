@@ -18,7 +18,7 @@ from sqlmesh.utils.metaprogramming import import_python_file
 from tff.core.config import FitnessFunctionsConfig, is_safe_mode, load_fitness_config
 from tff.core.exceptions import TffConfigError
 from tff.core.model import ColumnRepresentation, ModelRepresentation
-from tff.core.registry import CheckRegistry
+from tff.core.registry import CheckRegistry, normalize_check_name
 from tff.core.rules import ALL_RULES as CORE_RULES
 from tff.sqlmesh.static_parser import (
     SQLMESH_PYTHON_DIRS as _SQLMESH_PYTHON_DIRS,  # noqa: F401
@@ -60,6 +60,17 @@ def map_sqlmesh_model(model: SqlMeshModel) -> ModelRepresentation:
         except Exception:
             pass
 
+    raw_ignored = getattr(model, "ignored_rules", None)
+    ignored_rules = (
+        {
+            normalize_check_name(rule)
+            for rule in raw_ignored
+            if isinstance(rule, str) and rule.strip()
+        }
+        if isinstance(raw_ignored, (set, frozenset, list, tuple))
+        else set()
+    )
+
     return ModelRepresentation(
         name=str(model.name),
         path=str(model._path),
@@ -78,6 +89,7 @@ def map_sqlmesh_model(model: SqlMeshModel) -> ModelRepresentation:
         expression=query_obj,
         tags=getattr(model, "tags", []) or [],
         meta=getattr(model, "meta", {}) or {},
+        ignored_rules=ignored_rules,
         provider="sqlmesh",
     )
 

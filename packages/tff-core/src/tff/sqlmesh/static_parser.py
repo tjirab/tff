@@ -782,6 +782,15 @@ def _parse_single_model_file(
     )
     tags = _parse_identifier_list(props["tags"]) if "tags" in props else []
     audits = _parse_audits(props["audits"]) if "audits" in props else []
+    ignored_rules = (
+        {
+            normalize_check_name(rule)
+            for rule in _parse_identifier_list(props["ignored_rules"])
+            if rule.strip()
+        }
+        if "ignored_rules" in props
+        else set()
+    )
 
     parsed_ast, depends_on, inferred_cols = _extract_query_ast_and_deps(
         sql_body,
@@ -829,6 +838,7 @@ def _parse_single_model_file(
         expression=parsed_ast,
         tags=tags,
         meta={},
+        ignored_rules=ignored_rules,
         provider="sqlmesh",
     )
 
