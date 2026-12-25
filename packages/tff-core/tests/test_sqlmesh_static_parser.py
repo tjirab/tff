@@ -31,6 +31,7 @@ from tff.sqlmesh.static_parser import (
     _parse_single_model_file,
     _propagate_column_types,
     _split_top_level_commas,
+    _strip_quotes,
     _topological_model_order,
     assert_sqlmesh_safe_mode,
     assert_static_sqlmesh_supported,
@@ -175,6 +176,8 @@ def test_static_parser_micro_helpers() -> None:
     assert _parse_identifier_list("(a, 'b', \"c\")") == ["a", "b", "c"]
     assert _parse_identifier_list("single_col") == ["single_col"]
     assert _parse_identifier_list("()") == []
+    assert _strip_quotes('"db"."src"') == '"db"."src"'
+    assert _strip_quotes("'rev''ops'") == "rev''ops"
     assert _parse_audits("(not_null(columns := [id]), unique_values)") == [
         ("not_null", {}),
         ("unique_values", {}),
@@ -617,6 +620,14 @@ def test_lookup_upstream_schema_isolation(table_sql: str, expected: dict[str, st
     [
         (["cat.db.src"], {"DB.SRC"}, {"cat.db.src"}),
         (['"cat"."db"."src"'], {'"db"."src"'}, {'"cat"."db"."src"'}),
+        (['"db"."src"'], {"db.src"}, {'"db"."src"'}),
+        (["`cat`.`db`.`src`"], {"db.src"}, {"`cat`.`db`.`src`"}),
+        (["[db].[src]"], {"src"}, {"[db].[src]"}),
+        (["db.src"], {"SRC"}, {"db.src"}),
+        (["cat.db.src"], {'"src"'}, {"cat.db.src"}),
+        (["db1.src", "db2.src"], {"src"}, {"src"}),
+        (["src", "db.src"], {"src"}, {"src"}),
+        (["db.src"], {"raw.src"}, {"raw.src"}),
         (["cat1.db.src", "cat2.db.src"], {"db.src"}, {"db.src"}),
         (["db.src", "cat.db.src"], {"db.src"}, {"db.src"}),
         (["cat.db.src"], {"raw.other"}, {"raw.other"}),
@@ -629,6 +640,50 @@ def test_normalize_dependency_references_multipart(
     models["downstream"] = _make_model(name="downstream", dialect="duckdb", depends_on=set(raw_deps))
     _normalize_dependency_references(models)
     assert models["downstream"].depends_on == expected_deps
+
+
+@pytest.mark.parametrize(
+    "model_key,raw_deps,expected_deps",
+    [
+        ("analytics.orders", {"orders"}, {"orders"}),
+        ("cat.db.orders", {"db.orders"}, {"db.orders"}),
+    ],
+)
+def test_normalize_dependency_references_skips_partial_self_resolution(
+    model_key: str, raw_deps: set[str], expected_deps: set[str]
+) -> None:
+    models = {model_key: _make_model(name=model_key, dialect="duckdb", depends_on=set(raw_deps))}
+    _normalize_dependency_references(models)
+    assert models[model_key].depends_on == expected_deps
+
+
+@pytest.mark.parametrize(
+    "dialect,upstream_name,from_ref,expected_key",
+    [
+        ("duckdb", '"db"."src"', "db.src", '"db"."src"'),
+        ("duckdb", '"db"."src"', "src", '"db"."src"'),
+        ("bigquery", "`cat`.`db`.`src`", "`db`.`src`", "`cat`.`db`.`src`"),
+    ],
+)
+def test_static_load_quoted_and_partial_deps_topological(
+    tmp_path: Path, dialect: str, upstream_name: str, from_ref: str, expected_key: str
+) -> None:
+    models_dir = tmp_path / "models"
+    models_dir.mkdir()
+    (tmp_path / "config.yaml").write_text(
+        f"model_defaults:\n  dialect: {dialect}\n", encoding="utf-8"
+    )
+    (models_dir / "a_downstream.sql").write_text(
+        f"MODEL (name analytics.a_downstream);\nSELECT id FROM {from_ref};\n",
+        encoding="utf-8",
+    )
+    (models_dir / "z_upstream.sql").write_text(
+        f"MODEL (name {upstream_name});\nSELECT 1 AS id;\n",
+        encoding="utf-8",
+    )
+    models = load_sqlmesh_models_static(tmp_path)
+    assert models["analytics.a_downstream"].depends_on == {expected_key}
+    assert models["analytics.a_downstream"].columns_to_types == {"id": "int"}
 
 
 def test_static_load_3part_to_2part_topological_and_cross_schema(tmp_path: Path) -> None:
