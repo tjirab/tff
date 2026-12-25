@@ -554,7 +554,7 @@ def test_propagate_column_types_excludes_unknown_sentinel(tmp_path: Path) -> Non
     )
     (models_dir / "downstream_coalesce.sql").write_text(
         "MODEL (name db.downstream_coalesce);\n"
-        "SELECT COALESCE(a.described_col, 1) AS fallback_col, a.id FROM db.upstream AS a;\n",
+        "SELECT COALESCE(a.described_col, a.id) AS col_fallback, a.id FROM db.upstream AS a;\n",
         encoding="utf-8",
     )
     (models_dir / "downstream_star.sql").write_text(
@@ -565,7 +565,7 @@ def test_propagate_column_types_excludes_unknown_sentinel(tmp_path: Path) -> Non
 
     models = load_sqlmesh_models_static(tmp_path)
     assert models["db.upstream"].columns_to_types == {"id": "int", "described_col": "unknown"}
-    assert models["db.downstream_coalesce"].columns_to_types == {"fallback_col": "int", "id": "int"}
+    assert models["db.downstream_coalesce"].columns_to_types == {"col_fallback": "int", "id": "int"}
     assert models["db.downstream_star"].columns_to_types == {"id": "int"}
     assert "described_col" not in models["db.downstream_star"].columns
 
@@ -580,10 +580,14 @@ def test_propagate_column_types_excludes_unknown_sentinel(tmp_path: Path) -> Non
         dialect="duckdb",
         depends_on={"up"},
         columns_to_types={},
-        expression=sqlglot.parse_one("SELECT * FROM up", read="duckdb"),
+        expression=sqlglot.parse_one(
+            "SELECT *, COALESCE(up.upper_unk, 1) AS lit_fallback, "
+            "COALESCE(up.empty_type, up.id) AS col_fallback FROM up",
+            read="duckdb",
+        ),
     )
     _propagate_column_types({"up": up, "down": down})
-    assert down.columns_to_types == {"id": "int"}
+    assert down.columns_to_types == {"id": "int", "lit_fallback": "int", "col_fallback": "int"}
 
 
 @pytest.mark.parametrize("set_op", ["UNION", "UNION ALL", "EXCEPT", "INTERSECT"])
