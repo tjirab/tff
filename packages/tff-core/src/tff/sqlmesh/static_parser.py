@@ -561,7 +561,7 @@ def _infer_query_column_types(
     upstream_schemas: dict[str, dict[str, str]],
     cte_schemas: dict[str, dict[str, str]] | None = None,
 ) -> dict[str, str]:
-    """Propagate inferred column types across CTEs, subqueries, unions, ``SELECT *``, and upstream models."""
+    """Propagate inferred column types across CTEs, subqueries, set operations, ``SELECT *``, and upstream models."""
     if isinstance(query, exp.Subquery):
         return (
             _infer_query_column_types(query.this, upstream_schemas, cte_schemas)
@@ -578,7 +578,7 @@ def _infer_query_column_types(
                     cte.this, upstream_schemas, local_ctes
                 )
 
-    if isinstance(query, exp.Union):
+    if isinstance(query, exp.SetOperation):
         return (
             _infer_query_column_types(query.this, upstream_schemas, local_ctes)
             if isinstance(query.this, exp.Query)

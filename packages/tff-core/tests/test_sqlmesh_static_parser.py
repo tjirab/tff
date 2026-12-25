@@ -586,6 +586,21 @@ def test_propagate_column_types_excludes_unknown_sentinel(tmp_path: Path) -> Non
     assert down.columns_to_types == {"id": "int"}
 
 
+@pytest.mark.parametrize("set_op", ["UNION", "UNION ALL", "EXCEPT", "INTERSECT"])
+def test_infer_query_column_types_set_operations_with_cte(set_op: str) -> None:
+    import sqlglot
+
+    query = sqlglot.parse_one(
+        f"WITH c AS (SELECT id, 'x' AS label FROM raw.src) "
+        f"SELECT id, label FROM c {set_op} SELECT 2 AS id, 'y' AS label",
+        read="duckdb",
+    )
+    assert _infer_query_column_types(query, {"raw.src": {"id": "bigint"}}) == {
+        "id": "bigint",
+        "label": "varchar",
+    }
+
+
 def test_static_runner_linter_config_and_multi_root(tmp_path: Path) -> None:
     from tff.sqlmesh.runner import _group_models_by_linter_config, _run_static_model_rules, run_all_checks
 
