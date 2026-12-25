@@ -406,7 +406,17 @@ def _split_top_level_commas(text: str) -> list[str]:
 
 def _strip_quotes(val: str) -> str:
     val = val.strip()
-    if len(val) >= 2 and ((val[0] == "'" and val[-1] == "'") or (val[0] == '"' and val[-1] == '"')):
+    if len(val) >= 2 and val[0] in ("'", '"') and val[-1] == val[0]:
+        quote = val[0]
+        i = 1
+        end = len(val) - 1
+        while i < end:
+            if val[i] == quote:
+                if i + 1 < end and val[i + 1] == quote:
+                    i += 2
+                    continue
+                return val
+            i += 1
         return val[1:-1]
     return val
 
@@ -843,31 +853,47 @@ def _parse_single_model_file(
     )
 
 
+def _canonicalize_model_name(name: str) -> str:
+    """Return a lowercase, quote-stripped dot-separated identifier for matching."""
+    parts = [part.strip().strip('"`[]') for part in name.strip().split(".")]
+    return ".".join(part for part in parts if part).lower()
+
+
 def _normalize_dependency_references(models: dict[str, ModelRepresentation]) -> None:
     """Resolve model ``depends_on`` references to canonical loaded model keys when unambiguous."""
     lower_to_key: dict[str, str] = {}
     two_part_matches: dict[str, list[str]] = {}
+    short_matches: dict[str, list[str]] = {}
     for key in models:
-        clean = key.replace('"', "").lower()
+        clean = _canonicalize_model_name(key)
         lower_to_key[clean] = key
         parts = clean.split(".")
         if len(parts) > 2:
             two_part_matches.setdefault(".".join(parts[-2:]), []).append(key)
+        if len(parts) > 1:
+            short_matches.setdefault(parts[-1], []).append(key)
 
     unique_two_part = {
         alias: keys[0]
         for alias, keys in two_part_matches.items()
         if len(keys) == 1
     }
+    unique_short = {
+        alias: keys[0]
+        for alias, keys in short_matches.items()
+        if len(keys) == 1
+    }
 
-    for model in models.values():
+    for model_key, model in models.items():
         resolved: set[str] = set()
         for dep in model.depends_on:
-            clean_dep = dep.replace('"', "").lower()
+            clean_dep = _canonicalize_model_name(dep)
             if clean_dep in lower_to_key:
                 resolved.add(lower_to_key[clean_dep])
-            elif clean_dep in unique_two_part:
+            elif clean_dep in unique_two_part and unique_two_part[clean_dep] != model_key:
                 resolved.add(unique_two_part[clean_dep])
+            elif clean_dep in unique_short and unique_short[clean_dep] != model_key:
+                resolved.add(unique_short[clean_dep])
             else:
                 resolved.add(dep)
         model.depends_on = resolved
@@ -908,7 +934,7 @@ def _register_upstream_schema(
     """Register canonical, db-qualified, and short table aliases for ``col_types``."""
     if not col_types:
         return
-    clean = model_name.replace('"', "").lower()
+    clean = _canonicalize_model_name(model_name)
     upstream_schemas[clean] = col_types
     parts = clean.split(".")
     if len(parts) >= 2:
