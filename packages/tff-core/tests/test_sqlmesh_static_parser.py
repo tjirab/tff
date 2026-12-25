@@ -646,3 +646,133 @@ def test_minimal_sqlmesh_example_static_parity() -> None:
         f.check == "join_type_parity" and f.model == "sqlmesh_example.marketing_type_violation"
         for f in findings
     )
+
+
+def _create_static_project(root: Path, count: int = 3, marker: str = "1") -> Path:
+    models_dir = root / "models"
+    models_dir.mkdir(parents=True, exist_ok=True)
+    (root / "config.yaml").write_text("model_defaults:\n  dialect: duckdb\n", encoding="utf-8")
+    for i in range(count):
+        (models_dir / f"m_{i}.sql").write_text(
+            f"MODEL (name db.m_{i}); SELECT {i} AS id, '{marker}_{i}' AS tag;",
+            encoding="utf-8",
+        )
+    return root
+
+
+def test_load_sqlmesh_models_static_honors_config_workers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from concurrent.futures import ProcessPoolExecutor as RealPool
+
+    monkeypatch.delenv("TFF_WORKERS", raising=False)
+    monkeypatch.delenv("TFF_MAX_WORKERS", raising=False)
+    proj = _create_static_project(tmp_path / "proj", marker="workers")
+
+    seen_workers: list[int | None] = []
+
+    def tracking_pool(*args: object, max_workers: int | None = None, **kwargs: object) -> RealPool:
+        seen_workers.append(max_workers)
+        return RealPool(*args, max_workers=max_workers, **kwargs)  # type: ignore[arg-type]
+
+    with patch("tff.sqlmesh.static_parser.ProcessPoolExecutor", side_effect=tracking_pool):
+        load_sqlmesh_models_static(proj, config=FitnessFunctionsConfig(workers=1), pool_threshold=2)
+        assert seen_workers == []
+
+        load_sqlmesh_models_static(proj, config=FitnessFunctionsConfig(workers=2), pool_threshold=2)
+        assert seen_workers == [2]
+
+
+@pytest.mark.parametrize("checks", [None, ["sqlmesh"]])
+def test_run_all_checks_forwards_config_and_workers_to_static_parser(
+    tmp_path: Path, checks: list[str] | None
+) -> None:
+    from tff.sqlmesh.runner import run_all_checks
+
+    proj = _create_static_project(tmp_path / "proj", count=1, marker="fwd")
+    cfg = FitnessFunctionsConfig(workers=3, cache_dir=".runner_cache")
+    with (
+        patch("tff.sqlmesh.runner.is_sqlmesh_installed", return_value=False),
+        patch("tff.sqlmesh.runner.load_sqlmesh_models_static", return_value={}) as mock_load,
+    ):
+        run_all_checks(project_root=proj, config=cfg, checks=checks, dialect="duckdb")
+
+    mock_load.assert_called_once_with(
+        [proj],
+        dialect="duckdb",
+        config=cfg,
+        max_workers=3,
+    )
+
+
+@pytest.mark.parametrize(
+    "case,workers,cfg_cache_dir,cache_ast,use_override,pool_threshold,expected_rel",
+    [
+        ("default", 1, None, True, False, None, ".tff_cache/ast"),
+        ("custom_parallel", 2, ".custom_cache", True, False, 2, ".custom_cache/ast"),
+        ("override", 1, ".ignored_cache", True, True, None, "OVERRIDE"),
+        ("disabled", 1, ".disabled_cache", False, False, None, None),
+    ],
+)
+def test_load_sqlmesh_models_static_honors_cache_dir(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    case: str,
+    workers: int,
+    cfg_cache_dir: str | None,
+    cache_ast: bool,
+    use_override: bool,
+    pool_threshold: int | None,
+    expected_rel: str | None,
+) -> None:
+    for var in ("TFF_CACHE_DIR", "TFF_NO_CACHE", "TFF_DISABLE_CACHE", "TFF_WORKERS", "TFF_MAX_WORKERS"):
+        monkeypatch.delenv(var, raising=False)
+
+    unrelated_cwd = tmp_path / "cwd"
+    unrelated_cwd.mkdir()
+    monkeypatch.chdir(unrelated_cwd)
+
+    proj = _create_static_project(tmp_path / f"proj_{case}", marker=case)
+    cfg = FitnessFunctionsConfig(workers=workers, cache_ast=cache_ast)
+    if cfg_cache_dir is not None:
+        cfg.cache_dir = cfg_cache_dir
+    override_dir = tmp_path / f"override_{case}" if use_override else None
+
+    models = load_sqlmesh_models_static(
+        proj,
+        config=cfg if case != "default" else None,
+        max_workers=1 if case == "default" else None,
+        pool_threshold=pool_threshold,
+        cache_dir=override_dir,
+    )
+    assert len(models) == 3 and all(m.expression is not None for m in models.values())
+    assert not (unrelated_cwd / ".tff_cache").exists()
+
+    if expected_rel is None:
+        assert not (proj / ".disabled_cache").exists()
+    else:
+        expected_dir = (override_dir / "ast") if expected_rel == "OVERRIDE" and override_dir else (proj / expected_rel)
+        assert list(expected_dir.rglob("*.ast")), f"Expected .ast cache files under {expected_dir}"
+
+
+def test_run_all_checks_static_writes_cache_to_config_cache_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tff.sqlmesh.runner import run_all_checks
+
+    for var in ("TFF_CACHE_DIR", "TFF_NO_CACHE", "TFF_DISABLE_CACHE", "TFF_WORKERS", "TFF_MAX_WORKERS"):
+        monkeypatch.delenv(var, raising=False)
+    unrelated_cwd = tmp_path / "cwd"
+    unrelated_cwd.mkdir()
+    monkeypatch.chdir(unrelated_cwd)
+
+    proj = _create_static_project(tmp_path / "proj", marker="runner_cache")
+    cfg = FitnessFunctionsConfig(workers=2, cache_dir=".runner_cache")
+    with (
+        patch("tff.sqlmesh.static_parser.is_sqlmesh_installed", return_value=False),
+        patch("tff.sqlmesh.runner.is_sqlmesh_installed", return_value=False),
+    ):
+        run_all_checks(project_root=proj, config=cfg)
+
+    assert list((proj / ".runner_cache" / "ast").rglob("*.ast"))
+    assert not (unrelated_cwd / ".tff_cache").exists()
