@@ -541,9 +541,8 @@ def run_all_checks(
                     findings.extend(all_sqlmesh_findings)
                 else:
                     target_norms: set[str] = set()
-                    for chk in checks:
-                        c_def = registry.get(chk)
-                        if c_def is not None and c_def.scope == "model":
+                    for c_def in registry.resolve_checks(checks, config, provider="sqlmesh"):
+                        if c_def.scope == "model":
                             target_norms.add(normalize_check_name(c_def.id))
                             target_norms.add(normalize_check_name(c_def.finding_id))
                             for alias in c_def.aliases:

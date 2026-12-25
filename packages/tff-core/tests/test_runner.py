@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from conftest import _make_model
 from tff.sqlmesh.cli import main
 from tff.sqlmesh.runner import run_all_checks
@@ -314,6 +316,96 @@ def test_get_executed_checks_includes_all_rules_and_plugins() -> None:
         assert explicit == ["layer_integrity"]
     finally:
         reg.unregister("custom_sqlmesh_plugin")
+
+
+@pytest.fixture(scope="module")
+def live_sqlmesh_composite_ctx(tmp_path_factory: pytest.TempPathFactory):
+    from sqlmesh.core.context import Context
+
+    from tff.core.config import load_fitness_config
+    from tff.sqlmesh.loader import FitnessLoader
+
+    proj_dir = tmp_path_factory.mktemp("sqlmesh_live_composite")
+    models_dir = proj_dir / "models" / "marts"
+    models_dir.mkdir(parents=True)
+
+    (proj_dir / "config.yaml").write_text(
+        "gateways:\n"
+        "  local:\n"
+        "    connection:\n"
+        "      type: duckdb\n"
+        "default_gateway: local\n"
+        "model_defaults:\n"
+        "  dialect: duckdb\n"
+        "linter:\n"
+        "  enabled: true\n"
+        "  rules:\n"
+        "    - banselectstar\n"
+        "    - nopositionalgroupby\n"
+        "    - nopositionalorderby\n",
+        encoding="utf-8",
+    )
+    (proj_dir / "fitness_functions.yaml").write_text(
+        "rules:\n"
+        "  ban_select_star:\n"
+        "    enabled: true\n"
+        "  no_positional_group_by:\n"
+        "    enabled: true\n"
+        "  no_positional_order_by:\n"
+        "    enabled: true\n"
+        "  no_positional_group_by_or_order_by:\n"
+        "    enabled: true\n",
+        encoding="utf-8",
+    )
+    (models_dir / "mart_orders.sql").write_text(
+        "MODEL (\n"
+        "  name analytics.mart_orders,\n"
+        "  kind FULL\n"
+        ");\n"
+        "SELECT * FROM raw.orders GROUP BY 1 ORDER BY 1\n",
+        encoding="utf-8",
+    )
+
+    cfg = load_fitness_config(proj_dir)
+    ctx = Context(paths=[str(proj_dir)], loader=FitnessLoader)
+    return proj_dir, ctx, cfg
+
+
+@pytest.mark.parametrize(
+    ("checks", "expected_checks"),
+    [
+        (
+            ["no_positional_group_by_or_order_by"],
+            {"nopositionalgroupby", "nopositionalorderby"},
+        ),
+        (
+            ["nopositionalgroupbyororderby"],
+            {"nopositionalgroupby", "nopositionalorderby"},
+        ),
+        (
+            ["no_positional_group_by_or_order_by", "layer_integrity"],
+            {"nopositionalgroupby", "nopositionalorderby"},
+        ),
+        (
+            ["ban_select_star"],
+            {"banselectstar"},
+        ),
+    ],
+)
+def test_run_all_checks_live_context_resolves_composite_aliases(
+    live_sqlmesh_composite_ctx,
+    checks: list[str],
+    expected_checks: set[str],
+) -> None:
+    proj_dir, ctx, cfg = live_sqlmesh_composite_ctx
+    findings, _, selected = run_all_checks(
+        project_root=proj_dir,
+        context=ctx,
+        config=cfg,
+        checks=checks,
+    )
+    assert selected == checks
+    assert {f.check for f in findings} == expected_checks
 
 
 
