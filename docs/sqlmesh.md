@@ -150,7 +150,7 @@ When the optional `sqlmesh` package is not installed, `tff lint`, `tff health`, 
     * `ignore_patterns` (defaults to `[".ipynb_checkpoints/*"]`) to exclude matching `.sql` files.
     * `linter.enabled`, `linter.rules`, `linter.warn_rules`, and `linter.ignored_rules` (including `"all"` and `nopositionalgroupbyororderby`) to mirror SQLMesh linter filtering and warning severities.
 * **Static `.sql` model parsing**: Extracts `MODEL (...)` properties (`name`, `kind`, `dialect`, `owner`, `description`, `grain`/`grains`, `tags`, `audits`, `columns`, `column_descriptions`, `depends_on`), ASTs, and dependencies.
-* **Lightweight column type propagation**: Infers types from literals, `CAST`/`TRY_CAST`, booleans, common string/date/timestamp functions, and `COALESCE`, and propagates them topologically across CTEs, subqueries, `UNION` branches, `SELECT *`, `t.*`, and upstream models so `join_type_parity` and `column_types` work without the SQLMesh engine. Explicit `columns (...)` declarations always take precedence.
+* **Lightweight column type propagation**: Infers types from literals, `CAST`/`TRY_CAST`, booleans, common string/date/timestamp functions, and `COALESCE`, and propagates them topologically across CTEs, subqueries, set operations (`UNION`, `EXCEPT`, `INTERSECT`), `SELECT *`, `t.*`, and upstream models so `join_type_parity` and `column_types` work without the SQLMesh engine. Explicit `columns (...)` declarations always take precedence.
 
 ### Limitations Requiring `tff-core[sqlmesh]`
 
