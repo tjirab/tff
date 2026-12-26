@@ -26,7 +26,6 @@
 from __future__ import annotations
 
 from collections import defaultdict
-import os
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -34,10 +33,10 @@ from rich.console import Console
 from rich.table import Table
 from rich.text import Text
 
-from tff.core.config import SKIP_DIRS, FitnessFunctionsConfig, HealthPenaltiesConfig
+from tff.core.config import FitnessFunctionsConfig, HealthPenaltiesConfig
 from tff.core.report import CHECK_LABELS, CONNASCENCE_CATEGORIES, LintFinding
-
 from tff.core.registry import normalize_check_name, registry
+from tff.core.utils.paths import iter_pruned_files
 
 PROJECT_LEVEL_CHECKS: set[str] = registry.get_project_level_check_names()
 CATEGORIES: dict[str, list[str]] = registry.get_categories()
@@ -852,18 +851,10 @@ def calculate_domain_health(
                 if base == "assets"
                 else (".sql", ".sqlx", ".py", ".r")
             )
-            for root, dirs, filenames in os.walk(base_dir):
-                dirs[:] = sorted(
-                    d for d in dirs if d not in SKIP_DIRS and not d.startswith(".")
-                )
-                for fname in filenames:
-                    if not fname.lower().endswith(valid_exts):
-                        continue
-                    p = Path(root) / fname
-                    if p.is_file():
-                        rel = str(p.relative_to(r)).replace("\\", "/")
-                        d_key = _domain_key(rel)
-                        domain_models[d_key].add(rel)
+            for p in iter_pruned_files(base_dir, valid_exts, project_root=r):
+                rel = str(p.relative_to(r)).replace("\\", "/")
+                d_key = _domain_key(rel)
+                domain_models[d_key].add(rel)
         if domain_models:
             break
 

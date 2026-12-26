@@ -3,16 +3,15 @@
 from __future__ import annotations
 
 import importlib
-import os
 import re
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, Iterator, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Sequence
 
 import yaml
 
-from tff.core.config import SKIP_DIRS as _SKIP_DIRS
 from tff.core.exceptions import TffDependencyError, TffProviderError
+from tff.core.utils.paths import iter_pruned_files
 
 
 def normalize_project_roots(project_root: Path | Sequence[Path | str] | str) -> list[Path]:
@@ -361,64 +360,27 @@ def is_bruin_project(project_root: Path) -> bool:
 _MAX_PROVIDER_DETECTION_FILES = 30
 
 
-def _iter_pruned_files(
-    base_dir: Path,
-    extensions: tuple[str, ...],
-    project_root: Path | None = None,
-) -> Iterator[Path]:
-    """Yield files under base_dir matching extensions, pruning _SKIP_DIRS and dot-directories.
-
-    Skips entries whose resolved path escapes base_dir (or project_root when provided)
-    as well as entries that fail path resolution or stat checks.
-    """
-    resolved_base = base_dir.resolve()
-    if project_root is not None and not resolved_base.is_relative_to(
-        project_root.resolve()
-    ):
-        return
-    for root, dirs, filenames in os.walk(base_dir):
-        dirs[:] = sorted(
-            d for d in dirs if d not in _SKIP_DIRS and not d.startswith(".")
-        )
-        for fname in sorted(filenames):
-            if not fname.lower().endswith(extensions):
-                continue
-            file_path = Path(root) / fname
-            try:
-                resolved_path = file_path.resolve()
-                if not resolved_path.is_relative_to(resolved_base):
-                    continue
-                if not file_path.is_file():
-                    continue
-            except (OSError, RuntimeError):
-                continue
-            yield file_path
-
-
 def _detect_provider_from_models(project_root: Path) -> str | None:
     """Disambiguate or detect provider by inspecting files under models/ or assets/."""
     assets_dir = project_root / "assets"
     if assets_dir.is_dir():
         checked_assets = 0
-        try:
-            for file_path in _iter_pruned_files(
-                assets_dir,
-                (".asset.yml", ".asset.yaml", ".sql", ".py", ".r"),
-                project_root=project_root,
-            ):
-                if file_path.name.lower().endswith((".asset.yml", ".asset.yaml")):
-                    return "bruin"
-                checked_assets += 1
-                if checked_assets > _MAX_PROVIDER_DETECTION_FILES:
-                    break
-                try:
-                    content = file_path.read_text(encoding="utf-8", errors="ignore")
-                except OSError:
-                    continue
-                if "@bruin" in content:
-                    return "bruin"
-        except OSError:
-            pass
+        for file_path in iter_pruned_files(
+            assets_dir,
+            (".asset.yml", ".asset.yaml", ".sql", ".py", ".r"),
+            project_root=project_root,
+        ):
+            if file_path.name.lower().endswith((".asset.yml", ".asset.yaml")):
+                return "bruin"
+            checked_assets += 1
+            if checked_assets > _MAX_PROVIDER_DETECTION_FILES:
+                break
+            try:
+                content = file_path.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            if "@bruin" in content:
+                return "bruin"
 
     models_dir = project_root / "models"
     if not models_dir.is_dir():
@@ -428,37 +390,34 @@ def _detect_provider_from_models(project_root: Path) -> str | None:
     dbt_score = 0
     checked_files = 0
 
-    try:
-        for file_path in _iter_pruned_files(
-            models_dir, (".sql", ".py"), project_root=project_root
-        ):
-            checked_files += 1
-            if checked_files > _MAX_PROVIDER_DETECTION_FILES:
-                break
+    for file_path in iter_pruned_files(
+        models_dir, (".sql", ".py"), project_root=project_root
+    ):
+        checked_files += 1
+        if checked_files > _MAX_PROVIDER_DETECTION_FILES:
+            break
 
-            try:
-                content = file_path.read_text(encoding="utf-8", errors="ignore")
-            except OSError:
-                continue
+        try:
+            content = file_path.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
 
-            # SQLMesh indicators: MODEL statement or @model decorator
-            is_sqlmesh_model = bool(
-                re.search(r"(?:^|\s)MODEL\s*\(", content, re.IGNORECASE)
-                or re.search(r"@model\b", content)
-                or re.search(r"\bfrom\s+sqlmesh\.core\.model\s+import\s+model\b", content)
-            )
+        # SQLMesh indicators: MODEL statement or @model decorator
+        is_sqlmesh_model = bool(
+            re.search(r"(?:^|\s)MODEL\s*\(", content, re.IGNORECASE)
+            or re.search(r"@model\b", content)
+            or re.search(r"\bfrom\s+sqlmesh\.core\.model\s+import\s+model\b", content)
+        )
 
-            # dbt indicators: Jinja config(), ref(), or source()
-            is_dbt_model = bool(
-                re.search(r"\{\{\s*(config|ref|source)\s*\(", content)
-            )
+        # dbt indicators: Jinja config(), ref(), or source()
+        is_dbt_model = bool(
+            re.search(r"\{\{\s*(config|ref|source)\s*\(", content)
+        )
 
-            if is_sqlmesh_model and not is_dbt_model:
-                sqlmesh_score += 1
-            elif is_dbt_model and not is_sqlmesh_model:
-                dbt_score += 1
-    except OSError:
-        return None
+        if is_sqlmesh_model and not is_dbt_model:
+            sqlmesh_score += 1
+        elif is_dbt_model and not is_sqlmesh_model:
+            dbt_score += 1
 
     if sqlmesh_score > 0 and dbt_score == 0:
         return "sqlmesh"

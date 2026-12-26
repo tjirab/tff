@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Iterator, Sequence
 
-from tff.core.config import DEFAULT_LAYER_ORDER, DEFAULT_LAYER_PREFIXES
+from tff.core.config import DEFAULT_LAYER_ORDER, DEFAULT_LAYER_PREFIXES, SKIP_DIRS
 
 
 def get_relative_path(
@@ -294,3 +295,44 @@ def should_run_for_model(
     )
     effective_layer = resolved_layer if resolved_layer is not None else raw_path_layer
     return bool(rule_config.should_run(effective_layer))
+
+
+def iter_pruned_files(
+    base_dir: Path,
+    extensions: tuple[str, ...],
+    project_root: Path | None = None,
+) -> Iterator[Path]:
+    """Yield files under base_dir matching extensions, pruning SKIP_DIRS and dot-directories.
+
+    Skips entries whose resolved path escapes base_dir (or project_root when provided)
+    as well as entries that fail path resolution, traversal, or stat checks.
+    """
+    try:
+        resolved_base = base_dir.resolve()
+        if project_root is not None and not resolved_base.is_relative_to(
+            project_root.resolve()
+        ):
+            return
+    except (OSError, RuntimeError):
+        return
+
+    try:
+        for root, dirs, filenames in os.walk(base_dir):
+            dirs[:] = sorted(
+                d for d in dirs if d not in SKIP_DIRS and not d.startswith(".")
+            )
+            for fname in sorted(filenames):
+                if not fname.lower().endswith(extensions):
+                    continue
+                file_path = Path(root) / fname
+                try:
+                    resolved_path = file_path.resolve()
+                    if not resolved_path.is_relative_to(resolved_base):
+                        continue
+                    if not file_path.is_file():
+                        continue
+                except (OSError, RuntimeError):
+                    continue
+                yield file_path
+    except OSError:
+        return
