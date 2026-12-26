@@ -1,5 +1,30 @@
 # Changelog
 
+## [1.3.0](https://github.com/tjirab/tff/compare/v1.2.2...v1.3.0) (2026-12-26)
+
+
+### Features
+
+* **rules:** add column description rule and model_description alias ([#566](https://github.com/tjirab/tff/issues/566)) ([af9c016](https://github.com/tjirab/tff/commit/af9c01628ccd80c3fb63ed9c1f2cb52ea19b4120))
+* **sqlmesh:** fall back to right branch for untyped set-op columns ([#589](https://github.com/tjirab/tff/issues/589)) ([df4c89b](https://github.com/tjirab/tff/commit/df4c89bc6f1127b0736a93ef41cc3115debf7cef))
+* **sqlmesh:** honor YAML linter config and propagate column types ([#576](https://github.com/tjirab/tff/issues/576)) ([c023716](https://github.com/tjirab/tff/commit/c02371628df449e6b9b5ced48988aa4caa74553e))
+
+
+### Bug Fixes
+
+* **bruin:** bound symlinked pipeline config and handle symlink loops ([#556](https://github.com/tjirab/tff/issues/556)) ([8723b2e](https://github.com/tjirab/tff/commit/8723b2eb6c3f184fa250f8ae1fa4b307b18baf85))
+* **sqlmesh:** exclude unknown sentinel types from upstream propagation ([#585](https://github.com/tjirab/tff/issues/585)) ([64337d0](https://github.com/tjirab/tff/commit/64337d06a159c12ca4920bc6712efe51b807583e))
+* **sqlmesh:** resolve quoted and short aliases in dep normalization ([#597](https://github.com/tjirab/tff/issues/597)) ([f4bc8f2](https://github.com/tjirab/tff/commit/f4bc8f2dc5b29dcd2f1cef487fc6a3450f8d0c18))
+* **sqlmesh:** support EXCEPT and INTERSECT in static type inference ([#583](https://github.com/tjirab/tff/issues/583)) ([9a573c6](https://github.com/tjirab/tff/commit/9a573c690998bcf5cb2ea7e98dd2b2944a288c61))
+* **sqlmesh:** tighten static upstream lookup and 2-part dep resolution ([#594](https://github.com/tjirab/tff/issues/594)) ([5e84960](https://github.com/tjirab/tff/commit/5e84960329f72d86282b1a1db031ce898744041f))
+
+
+### Performance Improvements
+
+* **health:** prune skip/dot dirs and detect Bruin assets ([#570](https://github.com/tjirab/tff/issues/570)) ([bc363d4](https://github.com/tjirab/tff/commit/bc363d4d85835f36d4c9424ea5e09bf82d9c8253))
+* **sqlmesh:** parallelize static parsing and normalize read errors ([#572](https://github.com/tjirab/tff/issues/572)) ([c551e2a](https://github.com/tjirab/tff/commit/c551e2a9e19b99ddc054245f64bb65199d1b21f8))
+* **sqlmesh:** propagate config.workers and cache_dir to static parser ([#587](https://github.com/tjirab/tff/issues/587)) ([851dc86](https://github.com/tjirab/tff/commit/851dc86d32bc3fcc3a0d1a8fa0a9cc9d98250809))
+
 ## [1.2.2](https://github.com/tjirab/tff/compare/v1.2.1...v1.2.2) (2026-12-21)
 
 
