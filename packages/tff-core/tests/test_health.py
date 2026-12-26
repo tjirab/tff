@@ -1159,12 +1159,92 @@ def test_calculate_domain_health_prunes_skip_and_dot_dirs(tmp_path: Path) -> Non
             visited_roots.append(root)
             yield root, dirs, files
 
-    with patch("tff.core.health.os.walk", side_effect=tracking_walk):
+    with patch("tff.core.utils.paths.os.walk", side_effect=tracking_walk):
         scores = calculate_health_scores([], models_checked=1, config=_make_config(enabled_rules=["ban_select_star"]), provider="bruin", project_root=tmp_path)
 
     assert list(scores["by_domain"].keys()) == ["assets/sources"]
     assert scores["by_domain"]["assets/sources"]["models_checked"] == 1
     pruned = {".venv", "node_modules", ".bruin", ".hidden"}
     assert all(not (pruned & set(Path(r).parts)) for r in visited_roots)
+
+
+@pytest.mark.parametrize(
+    ("base", "domain", "valid_name", "blocked_name"),
+    [
+        ("models", "staging", "ok.sql", "blocked.sql"),
+        ("assets", "sources", "ok.asset.yml", "blocked.asset.yml"),
+    ],
+)
+def test_calculate_domain_health_skips_unreadable_entries(
+    tmp_path: Path, base: str, domain: str, valid_name: str, blocked_name: str
+) -> None:
+    """Verify calculate_domain_health skips entries raising PermissionError and walk OSError."""
+    target_dir = tmp_path / base / domain
+    target_dir.mkdir(parents=True)
+    (target_dir / valid_name).write_text("SELECT 1", encoding="utf-8")
+    (target_dir / blocked_name).write_text("SELECT 1", encoding="utf-8")
+    orig_is_file = Path.is_file
+
+    def selective_is_file(self: Path, *args: Any, **kwargs: Any) -> bool:
+        if self.name == blocked_name:
+            raise PermissionError("Permission denied")
+        return orig_is_file(self, *args, **kwargs)
+
+    cfg = _make_config(enabled_rules=["ban_select_star"])
+    with patch.object(Path, "is_file", autospec=True, side_effect=selective_is_file):
+        by_domain = calculate_domain_health(
+            {"enabled_checks": {"banselectstar"}, "check_findings": {}},
+            config=cfg,
+            project_root=tmp_path,
+        )
+    assert by_domain[f"{base}/{domain}"]["models_checked"] == 1
+
+    with patch("tff.core.utils.paths.os.walk", side_effect=OSError("Disk error")):
+        fallback = calculate_domain_health(
+            {"enabled_checks": {"banselectstar"}, "check_findings": {}},
+            config=cfg,
+            project_root=tmp_path,
+        )
+    assert list(fallback.keys()) == ["project"]
+
+
+@pytest.mark.parametrize(
+    ("base", "domain", "ext"),
+    [("models", "staging", ".sql"), ("assets", "sources", ".asset.yml")],
+)
+def test_calculate_domain_health_rejects_escaping_symlinks_and_loops(
+    tmp_path: Path, base: str, domain: str, ext: str
+) -> None:
+    """Verify calculate_domain_health ignores escaping file/dir symlinks and symlink loops."""
+    project, outside = tmp_path / "project", tmp_path / "outside"
+    target_dir = project / base / domain
+    target_dir.mkdir(parents=True)
+    outside.mkdir()
+    ext_file = outside / f"ext{ext}"
+    ext_file.write_text("SELECT 1", encoding="utf-8")
+    (target_dir / f"ok{ext}").write_text("SELECT 1", encoding="utf-8")
+    (target_dir / f"escape{ext}").symlink_to(ext_file)
+    a, b = target_dir / f"loop_a{ext}", target_dir / f"loop_b{ext}"
+    a.symlink_to(b)
+    b.symlink_to(a)
+
+    cfg = _make_config(enabled_rules=["ban_select_star"])
+    by_domain = calculate_domain_health(
+        {"enabled_checks": {"banselectstar"}, "check_findings": {}},
+        config=cfg,
+        project_root=project,
+    )
+    assert list(by_domain.keys()) == [f"{base}/{domain}"]
+    assert by_domain[f"{base}/{domain}"]["models_checked"] == 1
+
+    sym_project = tmp_path / "sym_project"
+    sym_project.mkdir()
+    (sym_project / base).symlink_to(outside)
+    sym_domain = calculate_domain_health(
+        {"enabled_checks": {"banselectstar"}, "check_findings": {}},
+        config=cfg,
+        project_root=sym_project,
+    )
+    assert list(sym_domain.keys()) == ["project"]
 
 

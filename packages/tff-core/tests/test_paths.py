@@ -126,3 +126,58 @@ def test_should_run_for_model(
     model = _make_model(name=name, path=path)
     assert should_run_for_model(rule_cfg, model, LayersConfig()) is expected
 
+
+def test_iter_pruned_files_filtering_and_guards(tmp_path: Path) -> None:
+    """Verify pruning, sorting, symlink boundary checks, and OS/runtime error guards."""
+    from unittest.mock import patch
+
+    from tff.core.utils.paths import iter_pruned_files
+
+    project, outside = tmp_path / "project", tmp_path / "outside"
+    base = project / "models"
+    outside.mkdir()
+    (outside / "ext.sql").write_text("SELECT 1", encoding="utf-8")
+    for rel in (
+        "b.SQL",
+        "a.sql",
+        "notes.txt",
+        ".venv/skip.sql",
+        "node_modules/skip.sql",
+        ".hidden/skip.sql",
+    ):
+        p = base / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("SELECT 1", encoding="utf-8")
+    (base / "escape.sql").symlink_to(outside / "ext.sql")
+    (base / "broken.sql").symlink_to(base / "missing.sql")
+
+    found = [p.relative_to(base).as_posix() for p in iter_pruned_files(base, (".sql",), project_root=project)]
+    assert found == ["a.sql", "b.SQL"]
+
+    linked_base = project / "linked"
+    linked_base.symlink_to(outside)
+    assert list(iter_pruned_files(linked_base, (".sql",), project_root=project)) == []
+
+    orig_resolve = Path.resolve
+    with patch.object(Path, "resolve", autospec=True, side_effect=OSError("bad resolve")):
+        assert list(iter_pruned_files(base, (".sql",), project_root=project)) == []
+
+    with patch.object(Path, "resolve", autospec=True, side_effect=RuntimeError("loop")):
+        assert list(iter_pruned_files(base, (".sql",), project_root=project)) == []
+
+    with patch("tff.core.utils.paths.os.walk", side_effect=OSError("walk failed")):
+        assert list(iter_pruned_files(base, (".sql",), project_root=project)) == []
+
+    orig_is_file = Path.is_file
+
+    def selective_is_file(self: Path) -> bool:
+        if self.name == "a.sql":
+            raise PermissionError("denied")
+        return orig_is_file(self)
+
+    with (
+        patch.object(Path, "resolve", autospec=True, side_effect=orig_resolve),
+        patch.object(Path, "is_file", autospec=True, side_effect=selective_is_file),
+    ):
+        assert [p.name for p in iter_pruned_files(base, (".sql",))] == ["b.SQL"]
+

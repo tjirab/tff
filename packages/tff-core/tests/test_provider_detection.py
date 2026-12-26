@@ -321,7 +321,7 @@ class TestProviderDetectionEdgeCases:
     @pytest.mark.parametrize("subdir", ["assets", "models"])
     def test_detect_provider_from_models_walk_os_error(self, tmp_path: Path, subdir: str):
         (tmp_path / subdir).mkdir()
-        with patch("tff.core.adapter.os.walk", side_effect=OSError("Disk error")):
+        with patch("tff.core.utils.paths.os.walk", side_effect=OSError("Disk error")):
             assert _detect_provider_from_models(tmp_path) is None
 
     def test_detect_provider_from_models_assets_skips_vendor_hidden_and_non_files(
