@@ -617,21 +617,26 @@ def test_propagate_column_types_excludes_unknown_sentinel(tmp_path: Path) -> Non
 
 
 @pytest.mark.parametrize(
-    "table_sql,expected",
+    "table_sql,dialect,expected",
     [
-        ("cat.staging.users", {"id": "int"}),
-        ("staging.users", {"id": "int"}),
-        ("users", {"id": "int"}),
-        ("raw.users", {}),
-        ("other.raw.users", {}),
+        ("cat.staging.users", "duckdb", {"id": "int"}),
+        ("staging.users", "duckdb", {"id": "int"}),
+        ("users", "duckdb", {"id": "int"}),
+        ("raw.users", "duckdb", {}),
+        ("other.raw.users", "duckdb", {}),
+        ("other_cat.staging.users", "duckdb", {}),
+        ('"OTHER_CAT"."STAGING"."USERS"', "duckdb", {}),
+        ("other_cat..users", "tsql", {}),
     ],
 )
-def test_lookup_upstream_schema_isolation(table_sql: str, expected: dict[str, str]) -> None:
+def test_lookup_upstream_schema_isolation(
+    table_sql: str, dialect: str, expected: dict[str, str]
+) -> None:
     import sqlglot
     from sqlglot import exp
 
     upstream = {"cat.staging.users": {"id": "int"}, "staging.users": {"id": "int"}, "users": {"id": "int"}}
-    tbl = sqlglot.parse_one(f"SELECT * FROM {table_sql}", read="duckdb").find(exp.Table)
+    tbl = sqlglot.parse_one(f"SELECT * FROM {table_sql}", read=dialect).find(exp.Table)
     assert tbl is not None
     assert _lookup_upstream_schema(tbl, upstream) == expected
 
@@ -736,6 +741,11 @@ def test_normalize_dependency_references_multipart(
         # Unambiguous single 3-part model
         ({"cat.db.src": {"id": "bigint"}}, "SELECT id FROM db.src", {"id": "bigint"}),
         ({"cat.db.src": {"id": "bigint"}}, "SELECT id FROM src", {"id": "bigint"}),
+        # Cross-catalog isolation for explicit 3-part references
+        ({"cat.staging.users": {"id": "bigint"}}, "SELECT id FROM other_cat.staging.users", {}),
+        ({"staging.users": {"id": "int"}}, "SELECT id FROM other_cat.staging.users", {}),
+        ({"cat1.db1.src": {"id": "int"}, "cat2.db2.src": {"id": "varchar"}}, "SELECT id FROM other_cat.db1.src", {}),
+        ({"cat.db.src": {"id": "int"}, "db.src": {"id": "varchar"}}, "SELECT id FROM other_cat.db.src", {}),
     ],
 )
 def test_propagate_column_types_skips_ambiguous_partial_aliases(
@@ -816,8 +826,8 @@ def test_static_load_3part_to_2part_topological_and_cross_schema(tmp_path: Path)
     (tmp_path / "config.yaml").write_text("model_defaults:\n  dialect: duckdb\n", encoding="utf-8")
     (models_dir / "a_downstream.sql").write_text(
         "MODEL (name analytics.a_downstream);\n"
-        "SELECT u.id, r.id AS ext_id, COALESCE(u.note, 1) AS fallback_int "
-        "FROM db.src u LEFT JOIN raw.src r ON u.id = r.id;\n",
+        "SELECT u.id, r.id AS ext_id, o.id AS other_cat_id, COALESCE(u.note, 1) AS fallback_int "
+        "FROM db.src u LEFT JOIN raw.src r ON u.id = r.id LEFT JOIN other_cat.db.src o ON u.id = o.id;\n",
         encoding="utf-8",
     )
     (models_dir / "z_upstream.sql").write_text(
@@ -826,7 +836,7 @@ def test_static_load_3part_to_2part_topological_and_cross_schema(tmp_path: Path)
         encoding="utf-8",
     )
     models = load_sqlmesh_models_static(tmp_path)
-    assert models["analytics.a_downstream"].depends_on == {"cat.db.src", "raw.src"}
+    assert models["analytics.a_downstream"].depends_on == {"cat.db.src", "raw.src", "other_cat.db.src"}
     assert models["analytics.a_downstream"].columns_to_types == {"id": "bigint", "fallback_int": "int"}
 
 
