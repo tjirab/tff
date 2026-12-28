@@ -643,6 +643,59 @@ def test_normalize_dependency_references_multipart(
 
 
 @pytest.mark.parametrize(
+    "upstream_specs,downstream_sql,expected_cols",
+    [
+        # Ambiguous short name across 2-part models
+        ({"db1.src": {"id": "int"}, "db2.src": {"id": "varchar"}}, "SELECT id FROM src", {}),
+        ({"db1.src": {"id": "int"}, "db2.src": {"id": "varchar"}}, "SELECT id FROM db1.src", {"id": "int"}),
+        ({"db1.src": {"id": "int"}, "db2.src": {"id": "varchar"}}, "SELECT id FROM db2.src", {"id": "varchar"}),
+        # Ambiguous 2-part and short name across 3-part models
+        ({"cat1.db.src": {"id": "int"}, "cat2.db.src": {"id": "varchar"}}, "SELECT id FROM db.src", {}),
+        ({"cat1.db.src": {"id": "int"}, "cat2.db.src": {"id": "varchar"}}, "SELECT id FROM src", {}),
+        ({"cat1.db.src": {"id": "int"}, "cat2.db.src": {"id": "varchar"}}, "SELECT id FROM cat1.db.src", {"id": "int"}),
+        ({"cat1.db.src": {"id": "int"}, "cat2.db.src": {"id": "varchar"}}, "SELECT id FROM cat2.db.src", {"id": "varchar"}),
+        # Quoted/case-variant colliding 3-part models
+        ({'"Cat1"."DB"."src"': {"id": "int"}, "`cat2`.`db`.`src`": {"id": "varchar"}}, "SELECT id FROM db.src", {}),
+        ({'"Cat1"."DB"."src"': {"id": "int"}, "`cat2`.`db`.`src`": {"id": "varchar"}}, "SELECT id FROM src", {}),
+        # Distinct 2-part but ambiguous short across 3-part models
+        ({"cat1.db1.src": {"id": "int"}, "cat2.db2.src": {"id": "varchar"}}, "SELECT id FROM db1.src", {"id": "int"}),
+        ({"cat1.db1.src": {"id": "int"}, "cat2.db2.src": {"id": "varchar"}}, "SELECT id FROM db2.src", {"id": "varchar"}),
+        ({"cat1.db1.src": {"id": "int"}, "cat2.db2.src": {"id": "varchar"}}, "SELECT id FROM src", {}),
+        # Mixed depth with untyped lower-depth model
+        ({"cat.db.src": {"id": "int"}, "db.src": {}}, "SELECT id FROM db.src", {}),
+        ({"cat.db.src": {"id": "int"}, "db.src": {}}, "SELECT id FROM cat.db.src", {"id": "int"}),
+        ({"db.src": {"id": "int"}, "src": {}}, "SELECT id FROM src", {}),
+        ({"db.src": {"id": "int"}, "src": {}}, "SELECT id FROM db.src", {"id": "int"}),
+        # Mixed depth where both 3-part and 2-part models are typed
+        ({"cat.db.src": {"id": "int"}, "db.src": {"id": "varchar"}}, "SELECT id FROM db.src", {"id": "varchar"}),
+        ({"cat.db.src": {"id": "int"}, "db.src": {"id": "varchar"}}, "SELECT id FROM src", {}),
+        # Unambiguous single 3-part model
+        ({"cat.db.src": {"id": "bigint"}}, "SELECT id FROM db.src", {"id": "bigint"}),
+        ({"cat.db.src": {"id": "bigint"}}, "SELECT id FROM src", {"id": "bigint"}),
+    ],
+)
+def test_propagate_column_types_skips_ambiguous_partial_aliases(
+    upstream_specs: dict[str, dict[str, str]],
+    downstream_sql: str,
+    expected_cols: dict[str, str],
+) -> None:
+    import sqlglot
+
+    models = {
+        name: _make_model(name=name, dialect="duckdb", columns_to_types=dict(cols))
+        for name, cols in upstream_specs.items()
+    }
+    models["analytics.downstream"] = _make_model(
+        name="analytics.downstream",
+        dialect="duckdb",
+        columns_to_types={},
+        expression=sqlglot.parse_one(downstream_sql, read="duckdb"),
+    )
+    _propagate_column_types(models)
+    assert models["analytics.downstream"].columns_to_types == expected_cols
+
+
+@pytest.mark.parametrize(
     "model_key,raw_deps,expected_deps",
     [
         ("analytics.orders", {"orders"}, {"orders"}),

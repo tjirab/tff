@@ -7,7 +7,8 @@ import importlib.util
 import logging
 import re
 import sys
-from collections import deque
+from collections import Counter, deque
+from collections.abc import Iterable
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -926,24 +927,54 @@ def _topological_model_order(models: dict[str, ModelRepresentation]) -> list[str
     return ordered
 
 
+def _collect_ambiguous_partial_aliases(
+    model_names: Iterable[str],
+) -> tuple[set[str], set[str]]:
+    """Return canonical 2-part and short aliases shared by multiple loaded models."""
+    two_part_counts: Counter[str] = Counter()
+    short_counts: Counter[str] = Counter()
+    for name in model_names:
+        clean = _canonicalize_model_name(name)
+        parts = clean.split(".")
+        if len(parts) >= 2:
+            two_part_counts[".".join(parts[-2:])] += 1
+        short_counts[parts[-1]] += 1
+    ambiguous_two_part = {
+        alias for alias, count in two_part_counts.items() if count > 1
+    }
+    ambiguous_short = {
+        alias for alias, count in short_counts.items() if count > 1
+    }
+    return ambiguous_two_part, ambiguous_short
+
+
 def _register_upstream_schema(
     upstream_schemas: dict[str, dict[str, str]],
     model_name: str,
     col_types: dict[str, str],
+    *,
+    ambiguous_two_part: set[str] | frozenset[str] = frozenset(),
+    ambiguous_short: set[str] | frozenset[str] = frozenset(),
 ) -> None:
-    """Register canonical, db-qualified, and short table aliases for ``col_types``."""
+    """Register canonical and unambiguous db-qualified/short table aliases for ``col_types``."""
     if not col_types:
         return
     clean = _canonicalize_model_name(model_name)
     upstream_schemas[clean] = col_types
     parts = clean.split(".")
-    if len(parts) >= 2:
-        upstream_schemas.setdefault(".".join(parts[-2:]), col_types)
-    upstream_schemas.setdefault(parts[-1], col_types)
+    if len(parts) > 2:
+        two_part = ".".join(parts[-2:])
+        if two_part not in ambiguous_two_part:
+            upstream_schemas.setdefault(two_part, col_types)
+    if len(parts) > 1:
+        short = parts[-1]
+        if short not in ambiguous_short:
+            upstream_schemas.setdefault(short, col_types)
 
 
 def _propagate_column_types(models: dict[str, ModelRepresentation]) -> None:
     """Propagate inferred column types from upstream models through CTEs and ``SELECT *``."""
+    ambiguous_two_part, ambiguous_short = _collect_ambiguous_partial_aliases(models)
     upstream_schemas: dict[str, dict[str, str]] = {}
     for model_name in _topological_model_order(models):
         model = models[model_name]
@@ -969,6 +1000,8 @@ def _propagate_column_types(models: dict[str, ModelRepresentation]) -> None:
                 for k, v in model.columns_to_types.items()
                 if v and v.lower() != "unknown"
             },
+            ambiguous_two_part=ambiguous_two_part,
+            ambiguous_short=ambiguous_short,
         )
 
 
