@@ -525,17 +525,13 @@ def _lookup_upstream_schema(
     name = table.name.lower() if table.name else ""
     db = table.db.lower() if table.db else ""
     cat = table.catalog.lower() if table.catalog else ""
-    candidates: list[str] = []
     if cat and db:
-        candidates.append(f"{cat}.{db}.{name}")
-    if db:
-        candidates.append(f"{db}.{name}")
-    elif name:
-        candidates.append(name)
-    for candidate in candidates:
-        if candidate in upstream_schemas:
-            return upstream_schemas[candidate]
-    return {}
+        key = f"{cat}.{db}.{name}"
+    elif db:
+        key = f"{db}.{name}"
+    else:
+        key = "" if cat else name
+    return upstream_schemas.get(key, {}) if key else {}
 
 
 def _infer_expr_type(
