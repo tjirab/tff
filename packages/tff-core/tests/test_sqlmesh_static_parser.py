@@ -16,6 +16,7 @@ from tff.core.config import ColumnTypeRuleEntry, FitnessFunctionsConfig, safe_mo
 from tff.core.exceptions import TffConfigError, TffDependencyError, TffFileError
 from tff.sqlmesh.adapter import SQLMeshAdapter
 from tff.sqlmesh.static_parser import (
+    _canonicalize_model_name,
     _extract_query_ast_and_deps,
     _find_closing_paren,
     _infer_query_column_types,
@@ -30,6 +31,7 @@ from tff.sqlmesh.static_parser import (
     _parse_ignore_patterns,
     _parse_single_model_file,
     _propagate_column_types,
+    _register_upstream_schema,
     _split_top_level_commas,
     _strip_quotes,
     _topological_model_order,
@@ -176,6 +178,17 @@ def test_static_parser_micro_helpers() -> None:
     assert _parse_identifier_list("(a, 'b', \"c\")") == ["a", "b", "c"]
     assert _parse_identifier_list("single_col") == ["single_col"]
     assert _parse_identifier_list("()") == []
+    assert _parse_identifier_list("[]") == []
+    assert _parse_identifier_list("[cat].[db].[src]") == ["[cat].[db].[src]"]
+    assert _parse_identifier_list("[[cat].[db].[src], [db].[other]]") == [
+        "[cat].[db].[src]",
+        "[db].[other]",
+    ]
+    assert _parse_identifier_list("([cat].[db].[src], [db].[other])") == [
+        "[cat].[db].[src]",
+        "[db].[other]",
+    ]
+    assert _parse_identifier_list("`cat`.`db`.`src`") == ["`cat`.`db`.`src`"]
     assert _strip_quotes('"db"."src"') == '"db"."src"'
     assert _strip_quotes("'rev''ops'") == "rev''ops"
     assert _parse_audits("(not_null(columns := [id]), unique_values)") == [
@@ -244,6 +257,14 @@ def test_parse_single_model_file_kinds_and_empty(tmp_path: Path) -> None:
     empty_kind_file.write_text("MODEL (name raw.ek, kind ()); SELECT 1 AS id;", encoding="utf-8")
     ek_rep = _parse_single_model_file(empty_kind_file, "duckdb")
     assert ek_rep is not None and ek_rep.is_symbolic is False and ek_rep.materialized == "table"
+
+    tsql_file = tmp_path / "tsql_deps.sql"
+    tsql_file.write_text(
+        "MODEL (name [cat].[db].[m], depends_on [raw].[external_tbl]); SELECT 1 AS id;",
+        encoding="utf-8",
+    )
+    tsql_rep = _parse_single_model_file(tsql_file, "tsql")
+    assert tsql_rep is not None and tsql_rep.depends_on == {"[raw].[external_tbl]"}
 
 
 def test_static_sqlmesh_adapter_and_runner_end_to_end(tmp_path: Path) -> None:
@@ -616,12 +637,55 @@ def test_lookup_upstream_schema_isolation(table_sql: str, expected: dict[str, st
 
 
 @pytest.mark.parametrize(
+    "raw_name,expected",
+    [
+        ('"cat"."db"."src"', "cat.db.src"),
+        ("`cat`.`db`.`src`", "cat.db.src"),
+        ("`cat.db.src`", "cat.db.src"),
+        ("[cat].[db].[src]", "cat.db.src"),
+        ("[DB].[SRC]", "db.src"),
+        ("`DB`.`SRC`", "db.src"),
+        (" [Cat] . [DB] . [Src] ", "cat.db.src"),
+        ("CAT.DB.SRC", "cat.db.src"),
+    ],
+)
+def test_canonicalize_model_name_quotes(raw_name: str, expected: str) -> None:
+    assert _canonicalize_model_name(raw_name) == expected
+
+
+@pytest.mark.parametrize(
+    "model_name,expected_keys",
+    [
+        ('"cat"."db"."src"', {"cat.db.src", "db.src", "src"}),
+        ("`cat`.`db`.`src`", {"cat.db.src", "db.src", "src"}),
+        ("`cat.db.src`", {"cat.db.src", "db.src", "src"}),
+        ("[cat].[db].[src]", {"cat.db.src", "db.src", "src"}),
+        ("[db].[src]", {"db.src", "src"}),
+    ],
+)
+def test_register_upstream_schema_quoted_identifiers(
+    model_name: str, expected_keys: set[str]
+) -> None:
+    upstream_schemas: dict[str, dict[str, str]] = {}
+    schema = {"id": "int"}
+    _register_upstream_schema(upstream_schemas, model_name, schema)
+    assert set(upstream_schemas) == expected_keys
+    assert all(upstream_schemas[k] is schema for k in expected_keys)
+
+
+@pytest.mark.parametrize(
     "model_keys,raw_deps,expected_deps",
     [
         (["cat.db.src"], {"DB.SRC"}, {"cat.db.src"}),
         (['"cat"."db"."src"'], {'"db"."src"'}, {'"cat"."db"."src"'}),
         (['"db"."src"'], {"db.src"}, {'"db"."src"'}),
+        (["`cat`.`db`.`src`"], {"cat.db.src"}, {"`cat`.`db`.`src`"}),
         (["`cat`.`db`.`src`"], {"db.src"}, {"`cat`.`db`.`src`"}),
+        (["`cat.db.src`"], {"cat.db.src"}, {"`cat.db.src`"}),
+        (["[cat].[db].[src]"], {"cat.db.src"}, {"[cat].[db].[src]"}),
+        (["[cat].[db].[src]"], {"db.src"}, {"[cat].[db].[src]"}),
+        (["[cat].[db].[src]"], {"[db].[src]"}, {"[cat].[db].[src]"}),
+        (["[db].[src]"], {"db.src"}, {"[db].[src]"}),
         (["[db].[src]"], {"src"}, {"[db].[src]"}),
         (["db.src"], {"SRC"}, {"db.src"}),
         (["cat.db.src"], {'"src"'}, {"cat.db.src"}),
@@ -715,7 +779,14 @@ def test_normalize_dependency_references_skips_partial_self_resolution(
     [
         ("duckdb", '"db"."src"', "db.src", '"db"."src"'),
         ("duckdb", '"db"."src"', "src", '"db"."src"'),
+        ("bigquery", "`cat`.`db`.`src`", "`cat`.`db`.`src`", "`cat`.`db`.`src`"),
         ("bigquery", "`cat`.`db`.`src`", "`db`.`src`", "`cat`.`db`.`src`"),
+        ("bigquery", "`cat.db.src`", "`cat.db.src`", "`cat.db.src`"),
+        ("mysql", "`db`.`src`", "`db`.`src`", "`db`.`src`"),
+        ("spark", "`cat`.`db`.`src`", "`db`.`src`", "`cat`.`db`.`src`"),
+        ("tsql", "[cat].[db].[src]", "[cat].[db].[src]", "[cat].[db].[src]"),
+        ("tsql", "[cat].[db].[src]", "[db].[src]", "[cat].[db].[src]"),
+        ("tsql", "[db].[src]", "[src]", "[db].[src]"),
     ],
 )
 def test_static_load_quoted_and_partial_deps_topological(
