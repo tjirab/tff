@@ -135,26 +135,36 @@ def render_starter_config(preset: str = "default") -> str:
     )
 
 
+_PRESET_MODEL_EXTENSIONS: tuple[str, ...] = (
+    ".asset.yml",
+    ".asset.yaml",
+    ".sql",
+    ".sqlx",
+    ".py",
+    ".r",
+)
+
+
 def detect_layer_preset(project_root: Path) -> str:
     """Inspect model folders and filenames to suggest the closest built-in layer preset."""
+    from tff.core.utils.paths import iter_pruned_walk
+
     dir_names: set[str] = set()
     stems: list[str] = []
     for base_name in ("models", "definitions", "assets"):
-        base_dir = project_root / base_name
-        if not base_dir.is_dir():
-            continue
-        for _, dirs, files in os.walk(base_dir):
-            dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not d.startswith(".")]
+        for _root, dirs, files in iter_pruned_walk(
+            project_root / base_name,
+            project_root=project_root,
+            extensions=_PRESET_MODEL_EXTENSIONS,
+        ):
             for d in dirs:
                 dir_names.add(d.lower())
-            for fname in files:
-                lower = fname.lower()
+            for file_path in files:
+                lower = file_path.name.lower()
                 if lower.endswith((".asset.yml", ".asset.yaml")):
                     stems.append(lower.rsplit(".asset.", 1)[0])
                 else:
-                    p = Path(lower)
-                    if p.suffix in (".sql", ".sqlx", ".py", ".r"):
-                        stems.append(p.stem)
+                    stems.append(Path(lower).stem)
 
     if dir_names & {"bronze", "silver", "gold"} or any(
         s.startswith(("brz_", "bronze_", "slv_", "silver_", "gld_", "gold_")) for s in stems

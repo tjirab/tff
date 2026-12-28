@@ -1422,6 +1422,52 @@ def test_detect_layer_preset(
     assert detect_layer_preset(tmp_path) == expected_preset
 
 
+@pytest.mark.parametrize("base_name", ["models", "definitions", "assets"])
+def test_detect_layer_preset_rejects_escaping_base_symlink(
+    tmp_path: Path, base_name: str
+) -> None:
+    from tff.core.config import detect_layer_preset
+
+    project, outside = tmp_path / "project", tmp_path / "outside"
+    project.mkdir()
+    (outside / "bronze").mkdir(parents=True)
+    (outside / "bronze/raw_orders.sql").write_text("SELECT 1", encoding="utf-8")
+    (outside / "brz_orders.sql").write_text("SELECT 1", encoding="utf-8")
+    (project / base_name).symlink_to(outside)
+    assert detect_layer_preset(project) == "default"
+
+
+def test_detect_layer_preset_guards_nested_escapes_and_os_errors(tmp_path: Path) -> None:
+    from unittest.mock import patch
+
+    from tff.core.config import detect_layer_preset
+
+    project, outside = tmp_path / "project", tmp_path / "outside"
+    (project / "models").mkdir(parents=True)
+    (outside / "bronze").mkdir(parents=True)
+    (outside / "brz_orders.sql").write_text("SELECT 1", encoding="utf-8")
+    (project / "models/bronze").symlink_to(outside / "bronze")
+    (project / "models/brz_orders.sql").symlink_to(outside / "brz_orders.sql")
+    assert detect_layer_preset(project) == "default"
+
+    with patch("tff.core.utils.paths.os.walk", side_effect=OSError("walk failed")):
+        assert detect_layer_preset(project) == "default"
+    with patch.object(Path, "resolve", autospec=True, side_effect=RuntimeError("loop")):
+        assert detect_layer_preset(project) == "default"
+
+    (project / "assets/bronze").mkdir(parents=True)
+    (project / "assets/bronze/raw.sql").write_text("SELECT 1", encoding="utf-8")
+    orig_is_dir = Path.is_dir
+
+    def deny_models(self: Path) -> bool:
+        if self.name == "models":
+            raise PermissionError("denied")
+        return orig_is_dir(self)
+
+    with patch.object(Path, "is_dir", autospec=True, side_effect=deny_models):
+        assert detect_layer_preset(project) == "medallion"
+
+
 def test_load_fitness_config_blocks_plugins_in_safe_mode(tmp_path: Path) -> None:
     from tff.core.config import is_safe_mode, safe_mode_env
 

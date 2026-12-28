@@ -131,7 +131,7 @@ def test_iter_pruned_files_filtering_and_guards(tmp_path: Path) -> None:
     """Verify pruning, sorting, symlink boundary checks, and OS/runtime error guards."""
     from unittest.mock import patch
 
-    from tff.core.utils.paths import iter_pruned_files
+    from tff.core.utils.paths import iter_pruned_files, iter_pruned_walk
 
     project, outside = tmp_path / "project", tmp_path / "outside"
     base = project / "models"
@@ -150,9 +150,15 @@ def test_iter_pruned_files_filtering_and_guards(tmp_path: Path) -> None:
         p.write_text("SELECT 1", encoding="utf-8")
     (base / "escape.sql").symlink_to(outside / "ext.sql")
     (base / "broken.sql").symlink_to(base / "missing.sql")
+    (base / "escape_dir").symlink_to(outside)
 
     found = [p.relative_to(base).as_posix() for p in iter_pruned_files(base, (".sql",), project_root=project)]
     assert found == ["a.sql", "b.SQL"]
+
+    walked = list(iter_pruned_walk(base, project_root=project))
+    assert walked[0][1] == []
+    assert [p.name for p in walked[0][2]] == ["a.sql", "b.SQL", "notes.txt"]
+    assert list(iter_pruned_walk(project / "missing", project_root=project)) == []
 
     linked_base = project / "linked"
     linked_base.symlink_to(outside)
@@ -167,6 +173,16 @@ def test_iter_pruned_files_filtering_and_guards(tmp_path: Path) -> None:
 
     with patch("tff.core.utils.paths.os.walk", side_effect=OSError("walk failed")):
         assert list(iter_pruned_files(base, (".sql",), project_root=project)) == []
+
+    (base / "blocked_dir").mkdir()
+
+    def selective_resolve(self: Path, *args, **kwargs) -> Path:
+        if self.name == "blocked_dir":
+            raise OSError("denied")
+        return orig_resolve(self, *args, **kwargs)
+
+    with patch.object(Path, "resolve", autospec=True, side_effect=selective_resolve):
+        assert list(iter_pruned_walk(base, project_root=project))[0][1] == []
 
     orig_is_file = Path.is_file
 

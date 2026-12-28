@@ -297,6 +297,67 @@ def should_run_for_model(
     return bool(rule_config.should_run(effective_layer))
 
 
+def _is_within_boundary(path: Path, boundary: Path) -> bool:
+    """Return True if path resolves within boundary without OS or symlink-loop errors."""
+    try:
+        return path.resolve().is_relative_to(boundary)
+    except (OSError, RuntimeError):
+        return False
+
+
+def iter_pruned_walk(
+    base_dir: Path,
+    project_root: Path | None = None,
+    extensions: tuple[str, ...] | None = None,
+) -> Iterator[tuple[Path, list[str], list[Path]]]:
+    """Walk base_dir yielding (root_path, dirs, safe_files) with safety guards.
+
+    Prunes SKIP_DIRS, dot-directories, and symlinked subdirectories escaping
+    base_dir. When ``extensions`` is given, only files whose lowercased name
+    ends with one of ``extensions`` are resolved and checked. All yielded files
+    are verified to resolve within base_dir and be regular files. Returns
+    silently if base_dir is not a directory, escapes project_root, or triggers
+    OSError/RuntimeError during resolution or traversal.
+    """
+    try:
+        resolved_base = base_dir.resolve()
+        if project_root is not None and not resolved_base.is_relative_to(
+            project_root.resolve()
+        ):
+            return
+        if not resolved_base.is_dir():
+            return
+    except (OSError, RuntimeError):
+        return
+
+    try:
+        for root, dirs, filenames in os.walk(base_dir):
+            root_path = Path(root)
+            dirs[:] = sorted(
+                d
+                for d in dirs
+                if d not in SKIP_DIRS
+                and not d.startswith(".")
+                and _is_within_boundary(root_path / d, resolved_base)
+            )
+            safe_files: list[Path] = []
+            for fname in sorted(filenames):
+                if extensions is not None and not fname.lower().endswith(extensions):
+                    continue
+                file_path = root_path / fname
+                try:
+                    if not file_path.resolve().is_relative_to(resolved_base):
+                        continue
+                    if not file_path.is_file():
+                        continue
+                except (OSError, RuntimeError):
+                    continue
+                safe_files.append(file_path)
+            yield root_path, dirs, safe_files
+    except (OSError, RuntimeError):
+        return
+
+
 def iter_pruned_files(
     base_dir: Path,
     extensions: tuple[str, ...],
@@ -307,32 +368,7 @@ def iter_pruned_files(
     Skips entries whose resolved path escapes base_dir (or project_root when provided)
     as well as entries that fail path resolution, traversal, or stat checks.
     """
-    try:
-        resolved_base = base_dir.resolve()
-        if project_root is not None and not resolved_base.is_relative_to(
-            project_root.resolve()
-        ):
-            return
-    except (OSError, RuntimeError):
-        return
-
-    try:
-        for root, dirs, filenames in os.walk(base_dir):
-            dirs[:] = sorted(
-                d for d in dirs if d not in SKIP_DIRS and not d.startswith(".")
-            )
-            for fname in sorted(filenames):
-                if not fname.lower().endswith(extensions):
-                    continue
-                file_path = Path(root) / fname
-                try:
-                    resolved_path = file_path.resolve()
-                    if not resolved_path.is_relative_to(resolved_base):
-                        continue
-                    if not file_path.is_file():
-                        continue
-                except (OSError, RuntimeError):
-                    continue
-                yield file_path
-    except OSError:
-        return
+    for _root, _dirs, files in iter_pruned_walk(
+        base_dir, project_root=project_root, extensions=extensions
+    ):
+        yield from files
