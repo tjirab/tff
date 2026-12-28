@@ -309,8 +309,10 @@ def _skip_sql_comment(text: str, i: int) -> int | None:
     return None
 
 
-def _find_closing_paren(text: str, open_idx: int) -> int | None:
-    """Return index of the matching ``)`` for ``text[open_idx]``, skipping SQL quotes/comments."""
+def _find_closing_delimiter(
+    text: str, open_idx: int, opener: str, closer: str
+) -> int | None:
+    """Return index of the matching ``closer`` for ``text[open_idx]``, skipping SQL quotes/comments."""
     depth = 0
     in_single = False
     in_double = False
@@ -334,14 +336,19 @@ def _find_closing_paren(text: str, open_idx: int) -> int | None:
             in_single = True
         elif ch == '"':
             in_double = True
-        elif ch == "(":
+        elif ch == opener:
             depth += 1
-        elif ch == ")":
+        elif ch == closer:
             depth -= 1
             if depth == 0:
                 return i
         i += 1
     return None
+
+
+def _find_closing_paren(text: str, open_idx: int) -> int | None:
+    """Return index of the matching ``)`` for ``text[open_idx]``, skipping SQL quotes/comments."""
+    return _find_closing_delimiter(text, open_idx, "(", ")")
 
 
 def _split_top_level_commas(text: str) -> list[str]:
@@ -425,7 +432,13 @@ def _strip_quotes(val: str) -> str:
 def _parse_identifier_list(raw: str) -> list[str]:
     """Parse ``x``, ``(x, y)``, or ``[x, y]`` into a list of clean identifier strings."""
     cleaned = raw.strip()
-    if cleaned.startswith(("(", "[")) and cleaned.endswith((")", "]")):
+    if (
+        cleaned.startswith("(")
+        and _find_closing_delimiter(cleaned, 0, "(", ")") == len(cleaned) - 1
+    ) or (
+        cleaned.startswith("[")
+        and _find_closing_delimiter(cleaned, 0, "[", "]") == len(cleaned) - 1
+    ):
         cleaned = cleaned[1:-1].strip()
     if not cleaned:
         return []
